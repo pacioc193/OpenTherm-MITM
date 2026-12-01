@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,10 +26,11 @@ jobs:
       - name: Install PlatformIO
         run: pip install -q platformio
 
-      - name: Prepare Wi-Fi secrets
+      - name: Prepare secrets.h
         env:
           WIFI_SSID: ${{ secrets.WIFI_SSID }}
           WIFI_PASSWORD: ${{ secrets.WIFI_PASSWORD }}
+          OTA_GITHUB_TOKEN: ${{ secrets.OTA_GITHUB_TOKEN }}
         run: |
           if [ -n "$WIFI_SSID" ]; then
             cat > include/secrets.h <<EOF
@@ -34,6 +38,8 @@ jobs:
           #define WIFI_SSID     "$WIFI_SSID"
           #define WIFI_PASSWORD "$WIFI_PASSWORD"
           #define DEVICE_HOST   "opentherm-mitm"
+          #define GITHUB_REPO   "${{ github.repository }}"
+          #define GITHUB_TOKEN  "$OTA_GITHUB_TOKEN"
           EOF
           else
             cp include/secrets.h.example include/secrets.h
@@ -42,9 +48,31 @@ jobs:
       - name: Build ${{ matrix.env }}
         run: pio run -e ${{ matrix.env }}
 
+      - name: Rename firmware binary
+        run: cp .pio/build/${{ matrix.env }}/firmware.bin firmware-${{ matrix.env }}.bin
+
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
           name: opentherm-mitm-${{ matrix.env }}
-          path: .pio/build/${{ matrix.env }}/firmware.bin
+          path: firmware-${{ matrix.env }}.bin
           retention-days: 30
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish to latest GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view latest --repo ${{ github.repository }} >/dev/null 2>&1; then
+            gh release upload latest dist/*.bin --clobber --repo ${{ github.repository }}
+          else
+            gh release create latest dist/*.bin --title "Latest firmware" --notes "Auto-built from main" --repo ${{ github.repository }}
+          fi

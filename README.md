@@ -20,26 +20,30 @@ Firmware base compatto per il gateway **OpenTherm Man-in-the-Middle** sulla sche
 
 ## Aggiornamento OTA
 
-- **Da browser**: apri `http://opentherm-mitm.local/` (o l'IP dell'ESP32) e seleziona il file `firmware.bin`.
-- **Da terminale**:
+- **1 click da GitHub (senza scaricare nulla sul PC)**:
+  apri `http://opentherm-mitm.local/` e premi **Update from GitHub (latest)** (oppure `curl -X POST http://opentherm-mitm.local/ota/github`).
+- **Manuale da file `.bin`**:
+  carica `firmware.bin` dal form su `http://opentherm-mitm.local/` oppure:
   ```bash
-  pio run -e esp32dev
   curl -F "fw=@.pio/build/esp32dev/firmware.bin" http://opentherm-mitm.local/ota
   ```
 
-## Download rapido del `.bin` da GitHub Actions (senza compilare sul PC)
+## Configurazione GitHub Actions (Release `latest` automatica)
 
-Ad ogni push su `main`, GitHub compila automaticamente i firmware pronti per l'OTA (`esp32dev`, `esp32c3`, `esp32s3`) e li pubblica come **Artifact** nella scheda **Actions → Build Firmware**:
+Ad ogni push su `main`, GitHub compila automaticamente `firmware-esp32dev.bin`, `firmware-esp32c3.bin` e `firmware-esp32s3.bin` e li pubblica sia negli **Artifact** sia nella **Release `latest`**:
 
-1. Su GitHub vai in **Settings → Secrets and variables → Actions** e aggiungi `WIFI_SSID` e `WIFI_PASSWORD` *(così il `.bin` scaricato ha già le tue credenziali Wi-Fi)*.
-2. Apri la scheda **Actions**, entra nell'ultimo run di **Build Firmware** e scarica l'artifact della tua scheda (es. `opentherm-mitm-esp32dev`).
-3. Carica il `firmware.bin` estratto direttamente su `http://opentherm-mitm.local/`.
+1. Su GitHub vai in **Settings → Secrets and variables → Actions** e aggiungi:
+   - `WIFI_SSID` — nome della tua Wi-Fi
+   - `WIFI_PASSWORD` — password della tua Wi-Fi
+   - `OTA_GITHUB_TOKEN` — un GitHub Fine-Grained Token in sola lettura (`Contents: Read-only` sul solo repo `OpenTherm-MITM`, necessario perché il repo è privato).
+2. Dopo il primo flash via USB (o scaricando il primo `.bin` dagli Artifact), per tutti gli aggiornamenti futuri ti basterà premere **Update from GitHub**!
 
 ## Indirizzi HTTP
 
-- `GET /` — mini pagina con caricamento OTA
-- `GET /status` — JSON con versione, uptime, segnale Wi-Fi e impulsi letti da termostato e caldaia
-- `POST /ota` — caricamento firmware `.bin` + riavvio automatico
+- `GET /` — mini pagina con bottone **Update from GitHub** e upload `.bin`
+- `GET /status` — JSON con versione, scheda, uptime, segnale Wi-Fi e impulsi letti
+- `POST /ota/github` — scarica e installa l'ultimo firmware dalla Release `latest` di GitHub
+- `POST /ota` — caricamento manuale `.bin` + riavvio automatico
 - `POST /reboot` — riavvio remoto
 
 ## Collegamento dei 4 fili (`include/pins.h`)
