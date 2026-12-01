@@ -20,12 +20,20 @@ Firmware base compatto per il gateway **OpenTherm Man-in-the-Middle** sulla sche
 
 ## Aggiornamento OTA
 
-- **Da browser**: apri `http://opentherm-mitm.local/` (o l'IP dell'ESP32) e seleziona `.pio/build/esp32dev/firmware.bin`.
+- **Da browser**: apri `http://opentherm-mitm.local/` (o l'IP dell'ESP32) e seleziona il file `firmware.bin`.
 - **Da terminale**:
   ```bash
   pio run -e esp32dev
   curl -F "fw=@.pio/build/esp32dev/firmware.bin" http://opentherm-mitm.local/ota
   ```
+
+## Download rapido del `.bin` da GitHub Actions (senza compilare sul PC)
+
+Ad ogni push su `main`, GitHub compila automaticamente i firmware pronti per l'OTA (`esp32dev`, `esp32c3`, `esp32s3`) e li pubblica come **Artifact** nella scheda **Actions → Build Firmware**:
+
+1. Su GitHub vai in **Settings → Secrets and variables → Actions** e aggiungi `WIFI_SSID` e `WIFI_PASSWORD` *(così il `.bin` scaricato ha già le tue credenziali Wi-Fi)*.
+2. Apri la scheda **Actions**, entra nell'ultimo run di **Build Firmware** e scarica l'artifact della tua scheda (es. `opentherm-mitm-esp32dev`).
+3. Carica il `firmware.bin` estratto direttamente su `http://opentherm-mitm.local/`.
 
 ## Indirizzi HTTP
 

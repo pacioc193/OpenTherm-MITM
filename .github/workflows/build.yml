@@ -1,0 +1,50 @@
+name: Build Firmware
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        env: [esp32dev, esp32c3, esp32s3]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PlatformIO
+        run: pip install -q platformio
+
+      - name: Prepare Wi-Fi secrets
+        env:
+          WIFI_SSID: ${{ secrets.WIFI_SSID }}
+          WIFI_PASSWORD: ${{ secrets.WIFI_PASSWORD }}
+        run: |
+          if [ -n "$WIFI_SSID" ]; then
+            cat > include/secrets.h <<EOF
+          #pragma once
+          #define WIFI_SSID     "$WIFI_SSID"
+          #define WIFI_PASSWORD "$WIFI_PASSWORD"
+          #define DEVICE_HOST   "opentherm-mitm"
+          EOF
+          else
+            cp include/secrets.h.example include/secrets.h
+          fi
+
+      - name: Build ${{ matrix.env }}
+        run: pio run -e ${{ matrix.env }}
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: opentherm-mitm-${{ matrix.env }}
+          path: .pio/build/${{ matrix.env }}/firmware.bin
+          retention-days: 30
