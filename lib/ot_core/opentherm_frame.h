@@ -17,6 +17,7 @@ static const uint8_t OT_ID_TSET             = 1;   // Control setpoint (flow tem
 static const uint8_t OT_ID_MASTER_CONFIG    = 2;
 static const uint8_t OT_ID_SLAVE_CONFIG     = 3;
 static const uint8_t OT_ID_FAULT_FLAGS      = 5;
+static const uint8_t OT_ID_RBP_FLAGS        = 6;   // Remote Boiler Parameter flags
 static const uint8_t OT_ID_MAX_REL_MOD      = 14;
 static const uint8_t OT_ID_ROOM_SETPOINT    = 16;
 static const uint8_t OT_ID_REL_MOD_LEVEL    = 17;  // Burner modulation % (f8.8)
@@ -30,6 +31,10 @@ static const uint8_t OT_ID_DHW_BOUNDS       = 48;
 static const uint8_t OT_ID_CH_BOUNDS        = 49;
 static const uint8_t OT_ID_DHW_SETPOINT     = 56;
 static const uint8_t OT_ID_MAX_CH_SETPOINT  = 57;
+static const uint8_t OT_ID_OT_VER_MASTER    = 124;
+static const uint8_t OT_ID_OT_VER_SLAVE     = 125;
+static const uint8_t OT_ID_MASTER_VER       = 126;
+static const uint8_t OT_ID_SLAVE_VER        = 127;
 
 struct OpenThermFrame {
   uint8_t  type;
@@ -97,6 +102,7 @@ static inline const char* otIdName(uint8_t id) {
     case OT_ID_MASTER_CONFIG:   return "MasterCfg";
     case OT_ID_SLAVE_CONFIG:    return "SlaveCfg";
     case OT_ID_FAULT_FLAGS:     return "Fault";
+    case OT_ID_RBP_FLAGS:       return "RBPFlags";
     case OT_ID_MAX_REL_MOD:     return "MaxMod";
     case OT_ID_ROOM_SETPOINT:   return "RoomSet";
     case OT_ID_REL_MOD_LEVEL:   return "Mod%";
@@ -110,6 +116,10 @@ static inline const char* otIdName(uint8_t id) {
     case OT_ID_CH_BOUNDS:       return "ChBounds";
     case OT_ID_DHW_SETPOINT:    return "DhwSet";
     case OT_ID_MAX_CH_SETPOINT: return "MaxChSet";
+    case OT_ID_OT_VER_MASTER:   return "OTVerM";
+    case OT_ID_OT_VER_SLAVE:    return "OTVerS";
+    case OT_ID_MASTER_VER:      return "MasterVer";
+    case OT_ID_SLAVE_VER:       return "SlaveVer";
     default:                    return "Custom";
   }
 }

@@ -24,30 +24,42 @@ except ImportError:
 
 HTML_PAGE = r"""<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OpenTherm-MITM CAN-Style Monitor</title>
+<title>OpenTherm-MITM Control &amp; CAN Monitor</title>
 <style>
-body{background:#11151c;color:#e6edf3;font:13px/1.45 monospace;margin:14px}
+body{background:#11151c;color:#e6edf3;font:13px/1.45 system-ui,-apple-system,sans-serif;margin:14px}
+code,pre,.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
 h2{margin:0 0 8px;color:#58a6ff}
-h3{margin:14px 0 6px;color:#c9d1d9}
-.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
-button{background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:5px 10px;border-radius:4px;cursor:pointer;font:inherit}
+h3{margin:0 0 8px;color:#c9d1d9;font-size:14px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+button{background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:5px 10px;border-radius:5px;cursor:pointer;font:inherit;font-size:12.5px}
 button:hover{background:#30363d}
-button.act{background:#1f6feb;border-color:#58a6ff}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px;margin-bottom:10px}
-.card{background:#161b22;border:1px solid #30363d;padding:7px;border-radius:5px}
-.k{color:#8b949e;font-size:11px}.v{font-size:15px;font-weight:bold}
-.legend{background:#161b22;border:1px solid #30363d;border-radius:5px;padding:8px 10px;margin-bottom:10px;font-size:12px;color:#c9d1d9}
-.legend summary{cursor:pointer;color:#58a6ff;font-weight:bold}
-.legend-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin-top:8px}
-.inspector{background:#161b22;border:1px solid #58a6ff;border-radius:5px;padding:10px;margin-bottom:12px;display:none}
+button.act{background:#1f6feb;border-color:#58a6ff;color:#fff}
+button.on{background:#238636;border-color:#3fb950;color:#fff}
+button.danger{background:#b62324;border-color:#f85149;color:#fff}
+input[type=number]{background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:4px;padding:4px 6px;width:78px;font-family:monospace;font-size:13px}
+input[type=number]:focus{outline:1px solid #58a6ff;border-color:#58a6ff}
+.two-col{display:grid;grid-template-columns:1.35fr 1fr;gap:12px;margin-bottom:12px}
+@media(max-width:980px){.two-col{grid-template-columns:1fr}}
+.box{background:#161b22;border:1px solid #30363d;border-radius:6px;padding:10px}
+table{width:100%;border-collapse:collapse;background:#161b22}
+th,td{border:1px solid #262c36;padding:6px 8px;text-align:left;vertical-align:middle}
+th{background:#1f242d;color:#8b949e;font-size:12px}
+.val-big{font-family:monospace;font-size:14px;font-weight:bold;color:#79c0ff}
+.val-therm{font-family:monospace;font-size:14px;font-weight:bold;color:#f0c674}
+.ctrl{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pill{display:inline-block;padding:2px 7px;border-radius:10px;font-size:11px;font-weight:bold}
+.pill-on{background:#1f4e2a;color:#56d364}
+.pill-off{background:#262c36;color:#8b949e}
+.pill-err{background:#5a1d1d;color:#ff7b72}
+details.panel{background:#161b22;border:1px solid #30363d;border-radius:6px;padding:8px 10px;margin-bottom:10px}
+details.panel summary{cursor:pointer;color:#58a6ff;font-weight:bold;user-select:none}
+details.panel[open] summary{margin-bottom:8px}
+.inspector{background:#0d1117;border:1px solid #58a6ff;border-radius:5px;padding:10px;margin-bottom:10px;display:none}
 .inspector h4{margin:0 0 6px;color:#58a6ff}
 .bits{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
-.bitbox{background:#0d1117;border:1px solid #30363d;border-radius:4px;padding:4px 8px}
+.bitbox{background:#161b22;border:1px solid #30363d;border-radius:4px;padding:4px 8px;font-family:monospace}
 .bitbox .bk{color:#8b949e;font-size:10px}.bitbox .bv{font-size:12px;font-weight:bold}
-table{width:100%;border-collapse:collapse;background:#161b22;margin-bottom:12px}
-th,td{border:1px solid #262c36;padding:5px 7px;text-align:left;vertical-align:middle}
-th{background:#1f242d;color:#8b949e;font-size:12px}
-tbody#can tr, tbody#log tr{cursor:pointer}
+tbody#can tr, tbody#log tr{cursor:pointer;font-family:monospace;font-size:12.5px}
 tbody#can tr:hover, tbody#log tr:hover{background:#1f2937}
 tr.sel{outline:1px solid #58a6ff;background:#172235}
 tr.stale{opacity:0.55}
@@ -55,127 +67,164 @@ tr.stale{opacity:0.55}
 .num{text-align:right;white-space:nowrap}
 .d0{color:#f0c674}.d1{color:#ff7b72}.d2{color:#56d364}.d3{color:#79c0ff}.bad{color:#ff5555;font-weight:bold}
 .exp{color:#e6edf3;font-family:system-ui,-apple-system,sans-serif;font-size:12.5px}
-.muted{color:#8b949e}
-details.rawlog{margin-top:10px}
-details.rawlog summary{cursor:pointer;color:#8b949e;margin-bottom:6px}
+.muted{color:#8b949e;font-size:12px}
+.legend-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin-top:6px;font-size:12px}
 </style></head><body>
-<h2>OpenTherm-MITM Monitor (stile CAN-bus)</h2>
+<h2>OpenTherm-MITM &mdash; Pannello Caldaia &amp; Monitor Live</h2>
 <div class="bar">
   <button id="bfake" onclick="setMode('fake')">Fake Boiler</button>
   <button id="bmirror" onclick="setMode('mirror')">Mirror</button>
   <button id="bmitm" onclick="setMode('mitm')">MITM</button>
   <button onclick="paused=!paused;this.textContent=paused?'Resume':'Pause'">Pause</button>
-  <button onclick="resetCan()">Reset</button>
-  <span class="muted">1 riga fissa per (ID + Direzione) &bull; Clicca una riga per ispezionare i 32 bit</span>
+  <button onclick="resetCan()">Reset Monitor</button>
+  <span class="muted" id="hdrInfo">USB 921600 baud &bull; connessione...</span>
 </div>
 
-<details class="legend">
-  <summary>Guida rapida OpenTherm (direzioni, tipi di messaggio e struttura frame 32-bit)</summary>
-  <div class="legend-grid">
-    <div>
-      <b>Direzioni:</b><br>
-      <span class="d0">T-&gt;E</span> Termostato &rarr; ESP32<br>
-      <span class="d3">E-&gt;T</span> ESP32 &rarr; Termostato (Fake Boiler / risposta)<br>
-      <span class="d1">E-&gt;B</span> ESP32 &rarr; Caldaia<br>
-      <span class="d2">B-&gt;E</span> Caldaia &rarr; ESP32<br>
-      <code>*</code> = frame modificato dal MITM
+<div class="two-col">
+  <!-- TABELLA 1: DATI CHE SCRIVIAMO AL TERMOSTATO (MODIFICABILI) -->
+  <div class="box">
+    <h3>Valori inviati al Termostato (Caldaia Virtuale &mdash; Modificabili)</h3>
+    <div class="bar" style="margin-bottom:8px">
+      <button id="bManual" onclick="toggleBool('manual')">Auto (segue termostato)</button>
+      <button id="bFlame" onclick="toggleBool('flame')">Fiamma: OFF</button>
+      <button id="bCh" onclick="toggleBool('ch')">Risc. CH: OFF</button>
+      <button id="bDhw" onclick="toggleBool('dhw')">ACS DHW: OFF</button>
+      <button id="bFault" onclick="toggleBool('fault')">Guasto: OFF</button>
     </div>
-    <div>
-      <b>Tipi di messaggio (MsgType):</b><br>
-      <code>READ</code> = chiede un dato | <code>READ_ACK</code> = risposta col dato<br>
-      <code>WRITE</code> = imposta un valore | <code>WRITE_ACK</code> = conferma scrittura<br>
-      <code>DATA_INV</code> = dato non valido | <code>UNK_ID</code> = ID non supportato
-    </div>
-    <div>
-      <b>Frame OpenTherm (32 bit = 8 cifre hex):</b><br>
-      <code>[P:1b][Type:3b][0000:4b][ID:8b][Data:16b]</code><br>
-      <b>P</b> = parit&agrave; pari su tutti i 32 bit.<br>
-      <b>f8.8</b> = numero con virgola: <code>valore_int16 / 256</code>.
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Parametro</th><th>Attuale</th><th>Modifica (invia al termostato)</th></tr>
+      </thead>
+      <tbody id="txTable"></tbody>
+    </table>
+  </div>
+
+  <!-- TABELLA 2: DATI LETTI DAL TERMOSTATO -->
+  <div class="box">
+    <h3>Dati ricevuti dal Termostato (Live)</h3>
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Parametro</th><th>Valore letto</th></tr>
+      </thead>
+      <tbody id="rxTable"></tbody>
+    </table>
+    <div class="muted" style="margin-top:8px">
+      Modifica i valori a sinistra e osserva come cambia il display del termostato (o cambia la temperatura sul termostato per vedere aggiornarsi i valori qui sopra).
     </div>
   </div>
+</div>
+
+<!-- PANNELLO COLLASSABILE: PERSISTENZA PACCHETTI STILE CAN-BUS -->
+<details class="panel" id="canPanel">
+  <summary>Persistenza Pacchetti &mdash; Monitor stile CAN-bus (<span id="canCount">0</span> ID attivi &mdash; clicca per espandere)</summary>
+  <div class="inspector" id="inspector"></div>
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th><th>Dir</th><th>Type</th><th>Raw (32b)</th><th>HB LB</th>
+        <th>Spiegazione</th><th class="num">Count</th><th class="num">Cycle</th><th class="num">Age</th><th>Par</th>
+      </tr>
+    </thead>
+    <tbody id="can"></tbody>
+  </table>
 </details>
 
-<div class="grid" id="cards"></div>
-
-<div class="inspector" id="inspector"></div>
-
-<h3>Live Monitor (1 riga per ID / Direzione)</h3>
-<table>
-  <thead>
-    <tr>
-      <th>ID</th>
-      <th>Dir</th>
-      <th>Type</th>
-      <th>Raw (32b)</th>
-      <th>HB LB</th>
-      <th>Spiegazione</th>
-      <th class="num">Count</th>
-      <th class="num">Cycle</th>
-      <th class="num">Age</th>
-      <th>Par</th>
-    </tr>
-  </thead>
-  <tbody id="can"></tbody>
-</table>
-
-<details class="rawlog">
-  <summary>Mostra stream cronologico grezzo (ultimi 32 pacchetti)</summary>
+<!-- STREAM GREZZO COLLASSABILE -->
+<details class="panel">
+  <summary>Stream cronologico grezzo (ultimi 64 pacchetti)</summary>
   <table>
     <thead><tr><th>#</th><th>Time</th><th>Dir</th><th>Type</th><th>ID</th><th>Hex</th><th>Val</th><th>Spiegazione</th><th>Par</th></tr></thead>
     <tbody id="log"></tbody>
   </table>
 </details>
 
+<!-- GUIDA RAPIDA COLLASSABILE -->
+<details class="panel">
+  <summary>Guida rapida OpenTherm (direzioni, tipi di messaggio e frame 32-bit)</summary>
+  <div class="legend-grid">
+    <div>
+      <b>Direzioni:</b><br>
+      <span class="d0 mono">T-&gt;E</span> Termostato &rarr; ESP32<br>
+      <span class="d3 mono">E-&gt;T</span> ESP32 &rarr; Termostato (risposta)<br>
+      <span class="d1 mono">E-&gt;B</span> ESP32 &rarr; Caldaia<br>
+      <span class="d2 mono">B-&gt;E</span> Caldaia &rarr; ESP32
+    </div>
+    <div>
+      <b>Tipi di messaggio:</b><br>
+      <code>READ</code> / <code>READ_ACK</code> = lettura / risposta<br>
+      <code>WRITE</code> / <code>WRITE_ACK</code> = scrittura / conferma<br>
+      <code>DATA_INV</code> / <code>UNK_ID</code> = invalido / non supportato
+    </div>
+    <div>
+      <b>Frame 32 bit:</b><br>
+      <code>[P:1b][Type:3b][0000:4b][ID:8b][Data:16b]</code><br>
+      <code>f8.8</code> = <code>int16 / 256</code>
+    </div>
+  </div>
+</details>
+
 <script>
 let paused=false;
+let busy=false;
 let lastLog=[];
 let lastSeq=0;
 let selectedKey=null;
+let curState={};
 const canMap=new Map();
 
-const DIR_ORDER={'T->E':0,'E->B':1,'B->E':2,'E->T':3};
-const DIR_IT={
-  'T->E':'Termostato &rarr; ESP32',
-  'E->T':'ESP32 &rarr; Termostato',
-  'E->B':'ESP32 &rarr; Caldaia',
-  'B->E':'Caldaia &rarr; ESP32'
-};
+const TX_FIELDS=[
+  {id:'025', key:'boiler_t', label:'Temp. Mandata Caldaia', unit:'&deg;C', step:'0.5', min:0, max:90},
+  {id:'028', key:'return_t', label:'Temp. Ritorno Impianto', unit:'&deg;C', step:'0.5', min:0, max:90},
+  {id:'026', key:'dhw_t',    label:'Temp. Acqua Sanitaria (ACS)', unit:'&deg;C', step:'0.5', min:0, max:80},
+  {id:'027', key:'out_t',    label:'Temp. Esterna (Sonda)', unit:'&deg;C', step:'0.5', min:-30, max:50},
+  {id:'017', key:'mod',      label:'Modulazione Bruciatore', unit:'%', step:'5', min:0, max:100},
+  {id:'018', key:'bar',      label:'Pressione Impianto', unit:'bar', step:'0.1', min:0, max:4},
+  {id:'056', key:'dhw_set',  label:'Setpoint ACS', unit:'&deg;C', step:'1', min:35, max:65},
+  {id:'057', key:'max_ch',   label:'Max Temp. Mandata', unit:'&deg;C', step:'1', min:25, max:85},
+  {id:'005', key:'fault_code', label:'Codice Errore OEM (Fault)', unit:'', step:'1', min:0, max:255}
+];
 
+function buildTxRows(){
+  document.getElementById('txTable').innerHTML=TX_FIELDS.map(f=>
+    '<tr>'+
+    '<td class="mono"><b>'+f.id+'</b></td>'+
+    '<td>'+f.label+'</td>'+
+    '<td class="val-big" id="v_'+f.key+'">--</td>'+
+    '<td><div class="ctrl">'+
+      '<input type="number" id="in_'+f.key+'" step="'+f.step+'" min="'+f.min+'" max="'+f.max+'" onkeydown="if(event.key===\'Enter\')applyField(\''+f.key+'\')">'+
+      '<button onclick="applyField(\''+f.key+'\')">Invia</button>'+
+    '</div></td></tr>'
+  ).join('');
+}
+buildTxRows();
+
+async function sendSet(k, v){
+  await fetch('/set?k='+encodeURIComponent(k)+'&v='+encodeURIComponent(v), {method:'POST'});
+}
+
+async function applyField(k){
+  const inp=document.getElementById('in_'+k);
+  if(!inp || inp.value==='') return;
+  await sendSet(k, inp.value);
+}
+
+async function toggleBool(k){
+  const next = curState[k] ? 0 : 1;
+  await sendSet(k, next);
+}
+
+const DIR_ORDER={'T->E':0,'E->B':1,'B->E':2,'E->T':3};
+const DIR_IT={'T->E':'Termostato &rarr; ESP32','E->T':'ESP32 &rarr; Termostato','E->B':'ESP32 &rarr; Caldaia','B->E':'Caldaia &rarr; ESP32'};
 const ID_DESC={
-  0:'Stato Master/Slave (bit di comando e stato caldaia)',
-  1:'Temperatura di mandata richiesta (TSet)',
-  2:'Configurazione Master (termostato) e Member ID',
-  3:'Configurazione Slave (caldaia): capacit&agrave; e Member ID',
-  4:'Comando remoto (es. reset blocco caldaia)',
-  5:'Flag guasti caldaia + codice errore OEM',
-  9:'Override setpoint remoto',
-  14:'Livello massimo di modulazione consentito (%)',
-  15:'Capacit&agrave; massima caldaia (kW) e modulazione minima (%)',
-  16:'Temperatura ambiente desiderata (Setpoint stanza)',
-  17:'Livello di modulazione attuale del bruciatore (%)',
-  18:'Pressione acqua impianto riscaldamento (bar)',
-  19:'Portata acqua calda sanitaria (L/min)',
-  24:'Temperatura ambiente misurata dal termostato',
-  25:'Temperatura acqua di mandata caldaia',
-  26:'Temperatura acqua calda sanitaria (ACS)',
-  27:'Temperatura esterna (sonda esterna)',
-  28:'Temperatura acqua di ritorno impianto',
-  48:'Limiti min/max temperatura ACS (HB=max, LB=min)',
-  49:'Limiti min/max mandata riscaldamento (HB=max, LB=min)',
-  56:'Setpoint temperatura acqua calda sanitaria (ACS)',
-  57:'Setpoint massimo temperatura di mandata',
-  116:'Contatore accensioni bruciatore',
-  117:'Contatore avvii pompa riscaldamento',
-  118:'Contatore avvii pompa/valvola ACS',
-  119:'Contatore accensioni bruciatore in ACS',
-  120:'Ore funzionamento bruciatore',
-  121:'Ore funzionamento pompa riscaldamento',
-  122:'Ore funzionamento pompa/valvola ACS',
-  123:'Ore funzionamento bruciatore in ACS',
-  124:'Versione protocollo OpenTherm del Master',
-  125:'Versione protocollo OpenTherm dello Slave',
-  126:'Versione prodotto Master (tipo.versione)',
-  127:'Versione prodotto Slave (tipo.versione)'
+  0:'Stato Master/Slave',1:'Temp. mandata richiesta (TSet)',2:'Configurazione Master',
+  3:'Configurazione Slave (caldaia)',4:'Comando remoto',5:'Flag guasti + codice OEM',
+  6:'Parametri remoti caldaia (RBP-flags)',9:'Override setpoint remoto',
+  14:'Max modulazione consentita (%)',15:'Max kW / MinMod (%)',16:'Setpoint stanza',
+  17:'Modulazione bruciatore (%)',18:'Pressione impianto (bar)',19:'Portata ACS (L/min)',
+  24:'Temp. ambiente termostato',25:'Temp. mandata caldaia',26:'Temp. acqua sanitaria (ACS)',
+  27:'Temp. esterna',28:'Temp. ritorno',48:'Range ACS (min-max)',49:'Range mandata (min-max)',
+  56:'Setpoint ACS',57:'Max mandata riscaldamento',
+  124:'Versione OpenTherm Master',125:'Versione OpenTherm Slave',126:'Versione prodotto Master',127:'Versione prodotto Slave'
 };
 
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
@@ -190,50 +239,22 @@ function resetCan(){
   selectedKey=null;
   document.getElementById('inspector').style.display='none';
   document.getElementById('can').innerHTML='';
+  document.getElementById('canCount').textContent='0';
 }
 
 function decodeStatus(u16, isReply){
   const hb=(u16>>8)&0xFF, lb=u16&0xFF;
   const m=[];
-  if(hb&1)m.push('CH=ON (Risc.)'); else m.push('CH=off');
-  if(hb&2)m.push('DHW=ON (ACS)'); else m.push('DHW=off');
-  if(hb&4)m.push('Cool=ON');
-  if(hb&8)m.push('OTC=ON');
-  if(hb&16)m.push('CH2=ON');
-  if(!isReply) return 'Comandi termostato: '+m.join(', ');
+  if(hb&1)m.push('CH=ON'); else m.push('CH=off');
+  if(hb&2)m.push('DHW=ON'); else m.push('DHW=off');
+  if(hb&4)m.push('Cool');
+  if(!isReply) return 'Comandi: '+m.join(', ');
   const s=[];
   if(lb&1)s.push('GUASTO!');
-  if(lb&2)s.push('Risc. ATTIVO');
+  if(lb&2)s.push('Risc.ATTIVO');
   if(lb&4)s.push('ACS ATTIVA');
-  if(lb&8)s.push('FIAMMA ACCESA');
-  if(lb&16)s.push('Cool attivo');
-  if(lb&32)s.push('CH2 attivo');
-  if(lb&64)s.push('Diagnostica');
-  return 'Stato caldaia: '+(s.length?s.join(', '):'Standby (tutto spento)')+' | Echo: '+m.slice(0,2).join(', ');
-}
-
-function decodeSlaveCfg(u16){
-  const hb=(u16>>8)&0xFF, lb=u16&0xFF;
-  const caps=[];
-  if(hb&1)caps.push('ACS presente');
-  if(hb&2)caps.push('Controllo ON/OFF'); else caps.push('Controllo modulante');
-  if(hb&4)caps.push('Cooling');
-  if(hb&8)caps.push('Accumulo ACS');
-  if(hb&16)caps.push('Master low-off');
-  if(hb&32)caps.push('CH2 presente');
-  return caps.join(', ')+' | MemberID='+lb;
-}
-
-function decodeFault(u16){
-  const hb=(u16>>8)&0xFF, lb=u16&0xFF;
-  const f=[];
-  if(hb&1)f.push('Richiesta assistenza');
-  if(hb&2)f.push('Blocco resettabile');
-  if(hb&4)f.push('Pressione acqua bassa');
-  if(hb&8)f.push('Guasto gas/fiamma');
-  if(hb&16)f.push('Guasto aria/fumi');
-  if(hb&32)f.push('Sovratemperatura');
-  return (f.length?f.join(', '):'Nessun guasto')+' | Codice OEM='+lb;
+  if(lb&8)s.push('FIAMMA');
+  return 'Caldaia: '+(s.length?s.join(', '):'Standby')+' | Echo: '+m.slice(0,2).join(', ');
 }
 
 function decodeValue(id, u16, isReply){
@@ -241,30 +262,29 @@ function decodeValue(id, u16, isReply){
   switch(id){
     case 0: return decodeStatus(u16, isReply);
     case 1: return 'Mandata richiesta: '+f88Val(u16)+' &deg;C';
-    case 2: return 'Master flags=0x'+hex2(hb)+', MemberID='+lb;
-    case 3: return isReply ? decodeSlaveCfg(u16) : 'Richiesta configurazione/capacit&agrave; caldaia';
-    case 5: return decodeFault(u16);
-    case 9: return u16===0 ? 'Nessun override remoto' : 'Override: '+f88Val(u16)+' &deg;C';
+    case 3: return isReply ? ((hb&1?'ACS ':'')+(hb&2?'ON/OFF':'Modulante')+', MemberID='+lb) : 'Richiesta capacit&agrave; caldaia';
+    case 5: return (hb?'Guasto 0x'+hex2(hb):'Nessun guasto')+', OEM='+lb;
+    case 6: {
+      const tr=[]; if(hb&1)tr.push('ACS'); if(hb&2)tr.push('MaxMandata');
+      const rw=[]; if(lb&1)rw.push('ACS'); if(lb&2)rw.push('MaxMandata');
+      return 'Abilitati: '+(tr.join('+')||'none')+' | R/W: '+(rw.join('+')||'none');
+    }
     case 14: return 'Max modulazione: '+f88Val(u16)+' %';
-    case 15: return 'Max='+hb+' kW, MinMod='+lb+' %';
     case 16: return 'Setpoint stanza: '+f88Val(u16)+' &deg;C';
-    case 17: return 'Modulazione bruciatore: '+f88Val(u16)+' %';
-    case 18: return 'Pressione impianto: '+f88Val(u16)+' bar';
-    case 19: return 'Portata ACS: '+f88Val(u16)+' L/min';
+    case 17: return 'Modulazione: '+f88Val(u16)+' %';
+    case 18: return 'Pressione: '+f88Val(u16)+' bar';
     case 24: return 'Temp. ambiente: '+f88Val(u16)+' &deg;C';
-    case 25: return 'Temp. mandata caldaia: '+f88Val(u16)+' &deg;C';
-    case 26: return 'Temp. acqua sanitaria: '+f88Val(u16)+' &deg;C';
+    case 25: return 'Temp. mandata: '+f88Val(u16)+' &deg;C';
+    case 26: return 'Temp. ACS: '+f88Val(u16)+' &deg;C';
     case 27: return 'Temp. esterna: '+f88Val(u16)+' &deg;C';
     case 28: return 'Temp. ritorno: '+f88Val(u16)+' &deg;C';
-    case 48: return 'Range ACS: min '+lb+' &deg;C &ndash; max '+hb+' &deg;C';
-    case 49: return 'Range mandata: min '+lb+' &deg;C &ndash; max '+hb+' &deg;C';
+    case 48: return 'Range ACS: '+lb+'..'+hb+' &deg;C';
+    case 49: return 'Range mandata: '+lb+'..'+hb+' &deg;C';
     case 56: return 'Setpoint ACS: '+f88Val(u16)+' &deg;C';
     case 57: return 'Max mandata: '+f88Val(u16)+' &deg;C';
-    case 116: case 117: case 118: case 119: return 'Contatore: '+u16+' cicli';
-    case 120: case 121: case 122: case 123: return 'Durata: '+u16+' ore';
     case 124: case 125: return 'OpenTherm v'+f88Val(u16);
-    case 126: case 127: return 'Tipo='+hb+', Versione='+lb;
-    default: return 'HB='+hb+' (0x'+hex2(hb)+'), LB='+lb+' (0x'+hex2(lb)+'), f8.8='+f88Val(u16);
+    case 126: case 127: return 'Tipo='+hb+', Ver='+lb;
+    default: return 'HB='+hb+', LB='+lb+', f8.8='+f88Val(u16);
   }
 }
 
@@ -273,39 +293,30 @@ function explainPacket(x){
   const isReply=(x.type==='READ_ACK'||x.type==='WRITE_ACK'||x.type==='DATA_INV'||x.type==='UNK_ID');
   const who = x.dir==='T->E' ? 'Termostato' : x.dir==='E->T' ? 'ESP32' : x.dir==='E->B' ? 'ESP32->Caldaia' : 'Caldaia';
   if(x.type==='UNK_ID') return who+': ID '+x.id+' non supportato';
-  if(x.type==='DATA_INV') return who+': dato non valido per ID '+x.id;
-  if(x.type==='READ' && x.id!==0){
-    const d=ID_DESC[x.id]||('ID '+x.id);
-    return who+' chiede: '+d;
-  }
+  if(x.type==='DATA_INV') return who+': dato non valido';
+  if(x.type==='READ' && x.id!==0) return who+' chiede: '+(ID_DESC[x.id]||('ID '+x.id));
   const verb = x.type==='WRITE' ? 'imposta' : x.type==='WRITE_ACK' ? 'conferma' : isReply ? 'risponde' : 'invia';
-  return who+' '+verb+' &rarr; '+decodeValue(x.id, u16, isReply)+(x.mod?' <b>[MODIFICATO]</b>':'');
+  return who+' '+verb+' &rarr; '+decodeValue(x.id, u16, isReply)+(x.mod?' <b>[MOD]</b>':'');
 }
 
 function renderInspector(x){
   const raw=parseHex32(x.raw);
-  const par=(raw>>>31)&1;
-  const mtype=(raw>>>28)&7;
-  const spare=(raw>>>24)&0xF;
-  const did=(raw>>>16)&0xFF;
-  const dval=raw&0xFFFF;
+  const par=(raw>>>31)&1, mtype=(raw>>>28)&7, spare=(raw>>>24)&0xF, did=(raw>>>16)&0xFF, dval=raw&0xFFFF;
   const hb=(dval>>8)&0xFF, lb=dval&0xFF;
-  const isReply=(x.type==='READ_ACK'||x.type==='WRITE_ACK'||x.type==='DATA_INV'||x.type==='UNK_ID');
   const el=document.getElementById('inspector');
   el.style.display='block';
   el.innerHTML=
     '<h4>Ispettore ID '+did+' ('+esc(x.name)+') &mdash; '+esc(x.raw)+' ('+(DIR_IT[x.dir]||x.dir)+')</h4>'+
-    '<div class="exp" style="margin-bottom:8px"><b>In italiano:</b> '+explainPacket(x)+'</div>'+
+    '<div class="exp" style="margin-bottom:8px"><b>Spiegazione:</b> '+explainPacket(x)+'</div>'+
     '<div class="bits">'+
-      '<div class="bitbox"><div class="bk">Bit 31 (Parit&agrave;)</div><div class="bv">'+par+' ('+(x.ok?'OK':'ERRORE')+')</div></div>'+
-      '<div class="bitbox"><div class="bk">Bit 30..28 (MsgType)</div><div class="bv">'+bin(mtype,3)+' = '+mtype+' ('+esc(x.type)+')</div></div>'+
-      '<div class="bitbox"><div class="bk">Bit 27..24 (Spare)</div><div class="bv">'+bin(spare,4)+'</div></div>'+
-      '<div class="bitbox"><div class="bk">Bit 23..16 (Data ID)</div><div class="bv">'+bin(did,8)+' = '+did+' ('+esc(x.name)+')</div></div>'+
-      '<div class="bitbox"><div class="bk">Bit 15..8 (High Byte)</div><div class="bv">'+bin(hb,8)+' = '+hb+' (0x'+hex2(hb)+')</div></div>'+
-      '<div class="bitbox"><div class="bk">Bit 7..0 (Low Byte)</div><div class="bv">'+bin(lb,8)+' = '+lb+' (0x'+hex2(lb)+')</div></div>'+
-      '<div class="bitbox"><div class="bk">Valore 16-bit</div><div class="bv">u16='+dval+' | f8.8='+f88Val(dval)+'</div></div>'+
-    '</div>'+
-    '<div class="muted">Significato ID '+did+': '+(ID_DESC[did]||'ID OpenTherm standard/OEM')+'</div>';
+      '<div class="bitbox"><div class="bk">Parit&agrave;</div><div class="bv">'+par+' ('+(x.ok?'OK':'BAD')+')</div></div>'+
+      '<div class="bitbox"><div class="bk">MsgType</div><div class="bv">'+bin(mtype,3)+' ('+esc(x.type)+')</div></div>'+
+      '<div class="bitbox"><div class="bk">Spare</div><div class="bv">'+bin(spare,4)+'</div></div>'+
+      '<div class="bitbox"><div class="bk">Data ID</div><div class="bv">'+bin(did,8)+' = '+did+'</div></div>'+
+      '<div class="bitbox"><div class="bk">High Byte</div><div class="bv">'+bin(hb,8)+' (0x'+hex2(hb)+')</div></div>'+
+      '<div class="bitbox"><div class="bk">Low Byte</div><div class="bv">'+bin(lb,8)+' (0x'+hex2(lb)+')</div></div>'+
+      '<div class="bitbox"><div class="bk">Valore</div><div class="bv">u16='+dval+' | f8.8='+f88Val(dval)+'</div></div>'+
+    '</div>';
 }
 
 function selectCan(key){
@@ -314,27 +325,50 @@ function selectCan(key){
   if(e) renderInspector(e.frame);
 }
 
-async function setMode(m){await fetch('/mode?set='+m,{method:'POST'});refresh();}
+async function setMode(m){await fetch('/mode?set='+m,{method:'POST'});}
 function dc(d){return d=='T->E'?'d0':d=='E->B'?'d1':d=='B->E'?'d2':'d3';}
 
-let busy=false;
 async function refresh(){
   if(paused||busy) return;
   busy=true;
   try{
     const r=await fetch('/debug'); const j=await r.json();
+    curState=j;
     ['fake','mirror','mitm'].forEach(m=>document.getElementById('b'+m).className=(j.mode===m?'act':''));
-    document.getElementById('cards').innerHTML=[
-      ['Mode / Ver', j.mode+' ('+j.version+')'],
-      ['Flame / CH / DHW', (j.flame?'ON':'off')+' / '+(j.ch?'1':'0')+' / '+(j.dhw?'1':'0')],
-      ['TSet / Boiler', j.tset+' / '+j.boiler_t+' C'],
-      ['Return / DHW', j.return_t+' / '+j.dhw_t+' C'],
-      ['Mod / Press', j.mod+'% / '+j.bar+' bar'],
-      ['Frames T / B', j.therm_frames+' / '+j.boil_frames],
-      ['Edges T / B', j.therm_edges+' / '+j.boil_edges],
-      ['Link / Up', 'USB / '+j.uptime_s+'s']
-    ].map(x=>'<div class="card"><div class="k">'+x[0]+'</div><div class="v">'+x[1]+'</div></div>').join('');
+    document.getElementById('hdrInfo').textContent=
+      'Mode: '+j.mode+' | Up: '+j.uptime_s+'s | Frames T:'+j.therm_frames+' B:'+j.boil_frames+' | Edges T:'+j.therm_edges;
 
+    // Update toggle buttons
+    const bm=document.getElementById('bManual');
+    bm.textContent=j.manual?'Manuale (bloccato)':'Auto (segue termostato)';
+    bm.className=j.manual?'act':'';
+    const bf=document.getElementById('bFlame'); bf.textContent='Fiamma: '+(j.flame?'ON':'OFF'); bf.className=j.flame?'on':'';
+    const bc=document.getElementById('bCh'); bc.textContent='Risc. CH: '+(j.ch?'ON':'OFF'); bc.className=j.ch?'on':'';
+    const bd=document.getElementById('bDhw'); bd.textContent='ACS DHW: '+(j.dhw?'ON':'OFF'); bd.className=j.dhw?'on':'';
+    const be=document.getElementById('bFault'); be.textContent='Guasto: '+(j.fault?'ON':'OFF'); be.className=j.fault?'danger':'';
+
+    // Update editable TX table values (without clobbering focused input!)
+    for(const f of TX_FIELDS){
+      const val=j[f.key];
+      const vEl=document.getElementById('v_'+f.key);
+      if(vEl && val!==undefined) vEl.innerHTML=val+' '+f.unit;
+      const inp=document.getElementById('in_'+f.key);
+      if(inp && document.activeElement!==inp && inp.value==='' && val!==undefined) inp.value=val;
+    }
+
+    // Update read-only Thermostat RX table
+    document.getElementById('rxTable').innerHTML=[
+      ['024', 'Temp. Ambiente (RoomT)', '<span class="val-therm">'+(j.room_t??'--')+' &deg;C</span>'],
+      ['016', 'Setpoint Stanza (RoomSet)', '<span class="val-therm">'+(j.room_set??'--')+' &deg;C</span>'],
+      ['001', 'Temp. Mandata Richiesta (TSet)', '<span class="val-therm">'+(j.tset??'--')+' &deg;C</span>'],
+      ['000', 'Richiesta Riscaldamento (CH)', j.req_ch?'<span class="pill pill-on">ON</span>':'<span class="pill pill-off">OFF</span>'],
+      ['000', 'Richiesta Acqua Calda (DHW)', j.req_dhw?'<span class="pill pill-on">ON</span>':'<span class="pill pill-off">OFF</span>'],
+      ['014', 'Max Modulazione Richiesta', '<span class="val-therm">'+(j.max_mod??'--')+' %</span>'],
+      ['124', 'Versione OpenTherm Termostato', '<span class="mono">'+(j.ot_ver_m||'--')+'</span>'],
+      ['126', 'Versione Prodotto Termostato', '<span class="mono">'+(j.master_ver||'--')+'</span>']
+    ].map(row=>'<tr><td class="mono"><b>'+row[0]+'</b></td><td>'+row[1]+'</td><td>'+row[2]+'</td></tr>').join('');
+
+    // Accumulate CAN-bus monitor even when collapsed
     const now=Date.now();
     lastLog=j.log||[];
     const chron=[...lastLog].sort((a,b)=>a.seq-b.seq);
@@ -356,29 +390,31 @@ async function refresh(){
       e.frame=x;
     }
 
-    const rows=[...canMap.values()].sort((a,b)=>a.id-b.id || (DIR_ORDER[a.dir]??9)-(DIR_ORDER[b.dir]??9));
-    document.getElementById('can').innerHTML=rows.map(e=>{
-      const x=e.frame;
-      const u16=parseHex16(x.val);
-      const hb=hex2(u16>>8), lb=hex2(u16);
-      const ageS=Math.max(0, (j.uptime_s*1000 - e.lastMs)/1000);
-      const isFreshChg=(now - e.changedAt) < 1500;
-      const cls=[dc(x.dir), selectedKey===e.key?'sel':'', ageS>10?'stale':''].filter(Boolean).join(' ');
-      const cyc=e.cycleMs!==null ? e.cycleMs+' ms' : '&mdash;';
-      return '<tr class="'+cls+'" onclick="selectCan(\''+e.key+'\')">'+
-        '<td><b>'+String(x.id).padStart(3,'0')+'</b> '+esc(x.name)+'</td>'+
-        '<td>'+esc(x.dir)+(x.mod?'*':'')+'</td>'+
-        '<td>'+esc(x.type)+'</td>'+
-        '<td>'+esc(x.raw)+'</td>'+
-        '<td><span class="'+(isFreshChg?'chg':'')+'">'+hb+' '+lb+'</span></td>'+
-        '<td class="exp">'+explainPacket(x)+'</td>'+
-        '<td class="num">'+e.count+'</td>'+
-        '<td class="num">'+cyc+'</td>'+
-        '<td class="num">'+ageS.toFixed(1)+'s</td>'+
-        '<td class="'+(x.ok?'':'bad')+'">'+(x.ok?'OK':'BAD')+'</td></tr>';
-    }).join('');
-
-    if(selectedKey && canMap.has(selectedKey)) renderInspector(canMap.get(selectedKey).frame);
+    document.getElementById('canCount').textContent=canMap.size;
+    if(document.getElementById('canPanel').open){
+      const rows=[...canMap.values()].sort((a,b)=>a.id-b.id || (DIR_ORDER[a.dir]??9)-(DIR_ORDER[b.dir]??9));
+      document.getElementById('can').innerHTML=rows.map(e=>{
+        const x=e.frame;
+        const u16=parseHex16(x.val);
+        const hb=hex2(u16>>8), lb=hex2(u16);
+        const ageS=Math.max(0, (j.uptime_s*1000 - e.lastMs)/1000);
+        const isFreshChg=(now - e.changedAt) < 1500;
+        const cls=[dc(x.dir), selectedKey===e.key?'sel':'', ageS>10?'stale':''].filter(Boolean).join(' ');
+        const cyc=e.cycleMs!==null ? e.cycleMs+' ms' : '&mdash;';
+        return '<tr class="'+cls+'" onclick="selectCan(\''+e.key+'\')">'+
+          '<td><b>'+String(x.id).padStart(3,'0')+'</b> '+esc(x.name)+'</td>'+
+          '<td>'+esc(x.dir)+(x.mod?'*':'')+'</td>'+
+          '<td>'+esc(x.type)+'</td>'+
+          '<td>'+esc(x.raw)+'</td>'+
+          '<td><span class="'+(isFreshChg?'chg':'')+'">'+hb+' '+lb+'</span></td>'+
+          '<td class="exp">'+explainPacket(x)+'</td>'+
+          '<td class="num">'+e.count+'</td>'+
+          '<td class="num">'+cyc+'</td>'+
+          '<td class="num">'+ageS.toFixed(1)+'s</td>'+
+          '<td class="'+(x.ok?'':'bad')+'">'+(x.ok?'OK':'BAD')+'</td></tr>';
+      }).join('');
+      if(selectedKey && canMap.has(selectedKey)) renderInspector(canMap.get(selectedKey).frame);
+    }
 
     document.getElementById('log').innerHTML=lastLog.map((x,idx)=>
       '<tr class="'+dc(x.dir)+'" onclick="renderInspector(lastLog['+idx+'])">'+
@@ -390,7 +426,7 @@ async function refresh(){
     ).join('');
   }catch(e){} finally { busy=false; }
 }
-refresh(); setInterval(refresh,100);
+refresh(); setInterval(refresh,150);
 </script></body></html>"""
 
 ser = None
@@ -406,10 +442,23 @@ live_state = {
     "ch": False,
     "dhw": False,
     "flame": False,
+    "fault": False,
+    "fault_code": 0,
+    "manual": False,
+    "req_ch": False,
+    "req_dhw": False,
     "tset": 45.0,
     "boiler_t": 42.5,
     "return_t": 36.0,
     "dhw_t": 48.0,
+    "out_t": 12.0,
+    "dhw_set": 50.0,
+    "max_ch": 65.0,
+    "room_t": 0.0,
+    "room_set": 0.0,
+    "max_mod": 0.0,
+    "ot_ver_m": "--",
+    "master_ver": "--",
     "mod": 25,
     "bar": 1.40,
     "therm_frames": 0,
@@ -472,22 +521,42 @@ def update_live_from_frame(m):
         elif direction == "B->E":
             live_state["boil_frames"] += 1
         if ok:
-            if did == 0 and mtype == "READ_ACK":
+            if did == 0 and direction == "T->E":
+                live_state["req_ch"] = bool(u16 & 0x0100)
+                live_state["req_dhw"] = bool(u16 & 0x0200)
+            elif did == 0 and mtype == "READ_ACK":
+                live_state["fault"] = bool(u16 & 0x0001)
                 live_state["ch"] = bool(u16 & 0x0002)
                 live_state["dhw"] = bool(u16 & 0x0004)
                 live_state["flame"] = bool(u16 & 0x0008)
             elif did == 1 and mtype in ("WRITE", "WRITE_ACK"):
                 live_state["tset"] = round(f88, 1)
+            elif did == 14 and mtype in ("WRITE", "WRITE_ACK"):
+                live_state["max_mod"] = round(f88, 1)
+            elif did == 16 and mtype in ("WRITE", "WRITE_ACK"):
+                live_state["room_set"] = round(f88, 2)
             elif did == 17 and mtype == "READ_ACK":
                 live_state["mod"] = round(f88)
             elif did == 18 and mtype == "READ_ACK":
                 live_state["bar"] = round(f88, 2)
+            elif did == 24 and mtype in ("WRITE", "WRITE_ACK"):
+                live_state["room_t"] = round(f88, 2)
             elif did == 25 and mtype == "READ_ACK":
                 live_state["boiler_t"] = round(f88, 1)
             elif did == 26 and mtype == "READ_ACK":
                 live_state["dhw_t"] = round(f88, 1)
+            elif did == 27 and mtype == "READ_ACK":
+                live_state["out_t"] = round(f88, 1)
             elif did == 28 and mtype == "READ_ACK":
                 live_state["return_t"] = round(f88, 1)
+            elif did == 56 and mtype in ("READ_ACK", "WRITE_ACK"):
+                live_state["dhw_set"] = round(f88, 1)
+            elif did == 57 and mtype in ("READ_ACK", "WRITE_ACK"):
+                live_state["max_ch"] = round(f88, 1)
+            elif did == 124 and direction == "T->E":
+                live_state["ot_ver_m"] = f"v{f88:.2f}"
+            elif did == 126 and direction == "T->E":
+                live_state["master_ver"] = f"Tipo {(u16 >> 8) & 0xFF}, Ver {u16 & 0xFF}"
 
 
 def reader_thread():
@@ -504,11 +573,18 @@ def reader_thread():
                 line = raw_line.decode("utf-8", errors="replace").strip()
                 if not line:
                     continue
-                if line.startswith("JSON:"):
+                if "JSON:{" in line:
+                    idx = line.index("JSON:{")
                     try:
-                        j = json.loads(line[5:])
+                        j = json.loads(line[idx + 5:])
                         with state_lock:
-                            for k in ("version", "mode", "uptime_s", "rssi", "therm_edges", "boil_edges"):
+                            for k in (
+                                "version", "mode", "uptime_s", "rssi",
+                                "therm_edges", "boil_edges",
+                                "ch", "dhw", "flame", "fault", "fault_code", "manual",
+                                "boiler_t", "return_t", "dhw_t", "out_t",
+                                "dhw_set", "max_ch", "mod", "bar",
+                            ):
                                 if k in j:
                                     live_state[k] = j[k]
                     except ValueError:
@@ -527,6 +603,12 @@ def send_cmd(cmd):
     with ser_lock:
         ser.write((cmd + "\n").encode("ascii"))
         ser.flush()
+
+
+ALLOWED_SET_KEYS = {
+    "boiler_t", "return_t", "dhw_t", "out_t", "mod", "bar",
+    "dhw_set", "max_ch", "flame", "ch", "dhw", "fault", "fault_code", "manual",
+}
 
 
 class ProxyHandler(BaseHTTPRequestHandler):
@@ -572,6 +654,32 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 self.send_reply(200, "application/json", f'{{"mode":"{m}"}}')
             else:
                 self.send_reply(400, "application/json", '{"error":"use fake|mirror|mitm"}')
+        elif parsed.path == "/set":
+            q = parse_qs(parsed.query)
+            k = q.get("k", [""])[0]
+            v_str = q.get("v", [""])[0]
+            if k not in ALLOWED_SET_KEYS:
+                self.send_reply(400, "application/json", '{"error":"invalid key"}')
+                return
+            try:
+                val = float(v_str)
+            except ValueError:
+                self.send_reply(400, "application/json", '{"error":"invalid value"}')
+                return
+            send_cmd(f"SET {k} {val:.2f}")
+            with state_lock:
+                if k in ("flame", "ch", "dhw", "fault", "manual"):
+                    live_state[k] = val != 0
+                    if k in ("flame", "ch", "dhw"):
+                        live_state["manual"] = True
+                elif k == "fault_code":
+                    live_state["fault_code"] = int(val)
+                    live_state["fault"] = val > 0
+                else:
+                    live_state[k] = round(val, 2)
+                    if k in ("boiler_t", "return_t"):
+                        live_state["manual"] = True
+            self.send_reply(200, "application/json", '{"ok":true}')
         elif parsed.path == "/reboot":
             send_cmd("REBOOT")
             self.send_reply(200, "application/json", '{"ok":true}')

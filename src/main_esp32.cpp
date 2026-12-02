@@ -83,16 +83,21 @@ static String buildDebugJson() {
   String out;
   out.reserve(4096);
 
-  char hdr[420];
+  char hdr[560];
   snprintf(hdr, sizeof(hdr),
     "{\"version\":\"%s\",\"mode\":\"%s\",\"uptime_s\":%lu,\"rssi\":%d,"
-    "\"ch\":%s,\"dhw\":%s,\"flame\":%s,\"tset\":%.1f,\"boiler_t\":%.1f,\"return_t\":%.1f,"
-    "\"dhw_t\":%.1f,\"mod\":%.0f,\"bar\":%.2f,"
+    "\"ch\":%s,\"dhw\":%s,\"flame\":%s,\"fault\":%s,\"fault_code\":%u,\"manual\":%s,"
+    "\"tset\":%.1f,\"boiler_t\":%.1f,\"return_t\":%.1f,"
+    "\"dhw_t\":%.1f,\"out_t\":%.1f,\"dhw_set\":%.1f,\"max_ch\":%.1f,"
+    "\"room_t\":%.2f,\"room_set\":%.2f,\"mod\":%.0f,\"bar\":%.2f,"
     "\"therm_frames\":%lu,\"boil_frames\":%lu,\"therm_edges\":%lu,\"boil_edges\":%lu,\"ids\":[",
     FW_VERSION, modeName(mitm.mode), (unsigned long)(nowMs / 1000UL),
     WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0,
     c.chActive ? "true" : "false", c.dhwActive ? "true" : "false", c.flameOn ? "true" : "false",
-    c.tSet, c.boilerTemp, c.returnTemp, c.dhwTemp, c.modulation, c.pressure,
+    c.fault ? "true" : "false", (unsigned)c.faultCode, c.manualOverride ? "true" : "false",
+    c.tSet, c.boilerTemp, c.returnTemp,
+    c.dhwTemp, c.outsideTemp, c.dhwSetpoint, c.maxChSetpoint,
+    c.roomTemp, c.roomSetpoint, c.modulation, c.pressure,
     (unsigned long)mitm.thermRx.frameCount, (unsigned long)mitm.boilerRx.frameCount,
     (unsigned long)mitm.thermostatEdges, (unsigned long)mitm.boilerEdges);
   out += hdr;
@@ -157,6 +162,27 @@ static void handleSerialCommand(String cmd) {
     if (sscanf(cmd.c_str() + 3, "%d %f %d", &ch, &tset, &wd) >= 2) {
       mitm.setRemoteCommand(ch != 0, tset, (uint32_t)wd, millis());
       Serial.println("OK:ot_cmd");
+    }
+  } else if (cmd.startsWith("SET ")) {
+    char key[24];
+    float val = 0.0f;
+    if (sscanf(cmd.c_str() + 4, "%23s %f", key, &val) == 2) {
+      BoilerCache& c = mitm.cache;
+      if      (strcmp(key, "boiler_t") == 0) { c.boilerTemp = val; c.manualOverride = true; }
+      else if (strcmp(key, "return_t") == 0) { c.returnTemp = val; c.manualOverride = true; }
+      else if (strcmp(key, "dhw_t")    == 0) { c.dhwTemp = val; }
+      else if (strcmp(key, "out_t")    == 0) { c.outsideTemp = val; }
+      else if (strcmp(key, "mod")      == 0) { c.modulation = val; }
+      else if (strcmp(key, "bar")      == 0) { c.pressure = val; }
+      else if (strcmp(key, "dhw_set")  == 0) { c.dhwSetpoint = val; }
+      else if (strcmp(key, "max_ch")   == 0) { c.maxChSetpoint = val; }
+      else if (strcmp(key, "flame")    == 0) { c.flameOn = (val != 0); c.manualOverride = true; }
+      else if (strcmp(key, "ch")       == 0) { c.chActive = (val != 0); c.manualOverride = true; }
+      else if (strcmp(key, "dhw")      == 0) { c.dhwActive = (val != 0); c.manualOverride = true; }
+      else if (strcmp(key, "fault")      == 0) { c.fault = (val != 0); }
+      else if (strcmp(key, "fault_code") == 0) { c.faultCode = (uint8_t)val; c.fault = (val > 0); }
+      else if (strcmp(key, "manual")     == 0) { c.manualOverride = (val != 0); }
+      Serial.println("OK:set");
     }
   } else if (cmd == "REBOOT") {
     Serial.println("OK:reboot");

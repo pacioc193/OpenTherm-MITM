@@ -53,11 +53,18 @@ struct BoilerCache {
   bool     dhwActive      = false;
   bool     flameOn        = false;
   bool     fault          = false;
+  uint8_t  faultCode      = 0;
+  bool     manualOverride = false;
   float    tSet           = 45.0f;
   float    boilerTemp     = 42.5f;
   float    returnTemp     = 36.0f;
   float    dhwTemp        = 48.0f;
   float    dhwSetpoint    = 50.0f;
+  float    maxChSetpoint  = 65.0f;
+  float    roomTemp       = 21.0f;
+  float    roomSetpoint   = 20.0f;
+  float    outsideTemp    = 12.0f;
+  float    maxModulation  = 100.0f;
   float    modulation     = 25.0f;
   float    pressure       = 1.4f;
   uint32_t lastThermFrame = 0;
@@ -178,32 +185,64 @@ struct OpenThermMitm {
       case OT_ID_STATUS: {
         bool chReq  = (req.value & 0x0100) != 0;
         bool dhwReq = (req.value & 0x0200) != 0;
-        cache.chActive  = chReq;
-        cache.dhwActive = dhwReq;
-        cache.flameOn   = chReq;
+        if (!cache.manualOverride) {
+          cache.chActive  = chReq;
+          cache.dhwActive = dhwReq;
+          cache.flameOn   = chReq;
+        }
         uint16_t slaveFlags = 0;
+        if (cache.fault)     slaveFlags |= 0x0001;
         if (cache.chActive)  slaveFlags |= 0x0002;
         if (cache.dhwActive) slaveFlags |= 0x0004;
         if (cache.flameOn)   slaveFlags |= 0x0008;
         return otEncode(OT_MSG_READ_ACK, OT_ID_STATUS, (req.value & 0xFF00) | slaveFlags);
       }
       case OT_ID_TSET:
-        cache.tSet       = otToFloat(req.value);
-        cache.boilerTemp = cache.chActive ? (cache.tSet - 1.5f) : 24.0f;
-        cache.returnTemp = cache.chActive ? (cache.boilerTemp - 6.0f) : 23.0f;
+        cache.tSet = otToFloat(req.value);
+        if (!cache.manualOverride) {
+          cache.boilerTemp = cache.chActive ? (cache.tSet - 1.5f) : 24.0f;
+          cache.returnTemp = cache.chActive ? (cache.boilerTemp - 6.0f) : 23.0f;
+        }
         return otEncode(OT_MSG_WRITE_ACK, OT_ID_TSET, req.value);
+      case OT_ID_MASTER_CONFIG:
+        return otEncode(req.type == OT_MSG_WRITE_DATA ? OT_MSG_WRITE_ACK : OT_MSG_READ_ACK,
+                        OT_ID_MASTER_CONFIG, req.value);
       case OT_ID_SLAVE_CONFIG:
         return otEncode(OT_MSG_READ_ACK, OT_ID_SLAVE_CONFIG, 0x0100);
       case OT_ID_FAULT_FLAGS:
-        return otEncode(OT_MSG_READ_ACK, OT_ID_FAULT_FLAGS, 0x0000);
+        return otEncode(OT_MSG_READ_ACK, OT_ID_FAULT_FLAGS,
+                        cache.fault ? (uint16_t)((0x01U << 8) | cache.faultCode) : 0x0000);
+      case OT_ID_RBP_FLAGS:
+        // HB: bit0=DHW setpoint transfer, bit1=MaxCH transfer; LB: bit0=DHW R/W, bit1=MaxCH R/W
+        return otEncode(OT_MSG_READ_ACK, OT_ID_RBP_FLAGS, 0x0303);
+      case OT_ID_MAX_REL_MOD:
+        if (req.type == OT_MSG_WRITE_DATA) {
+          cache.maxModulation = otToFloat(req.value);
+          return otEncode(OT_MSG_WRITE_ACK, OT_ID_MAX_REL_MOD, req.value);
+        }
+        return otEncode(OT_MSG_READ_ACK, OT_ID_MAX_REL_MOD, otFromFloat(cache.maxModulation));
+      case OT_ID_ROOM_SETPOINT:
+        if (req.type == OT_MSG_WRITE_DATA) {
+          cache.roomSetpoint = otToFloat(req.value);
+          return otEncode(OT_MSG_WRITE_ACK, OT_ID_ROOM_SETPOINT, req.value);
+        }
+        return otEncode(OT_MSG_READ_ACK, OT_ID_ROOM_SETPOINT, otFromFloat(cache.roomSetpoint));
       case OT_ID_REL_MOD_LEVEL:
         return otEncode(OT_MSG_READ_ACK, OT_ID_REL_MOD_LEVEL, otFromFloat(cache.flameOn ? cache.modulation : 0.0f));
       case OT_ID_CH_PRESSURE:
         return otEncode(OT_MSG_READ_ACK, OT_ID_CH_PRESSURE, otFromFloat(cache.pressure));
+      case OT_ID_ROOM_TEMP:
+        if (req.type == OT_MSG_WRITE_DATA) {
+          cache.roomTemp = otToFloat(req.value);
+          return otEncode(OT_MSG_WRITE_ACK, OT_ID_ROOM_TEMP, req.value);
+        }
+        return otEncode(OT_MSG_READ_ACK, OT_ID_ROOM_TEMP, otFromFloat(cache.roomTemp));
       case OT_ID_BOILER_TEMP:
         return otEncode(OT_MSG_READ_ACK, OT_ID_BOILER_TEMP, otFromFloat(cache.boilerTemp));
       case OT_ID_DHW_TEMP:
         return otEncode(OT_MSG_READ_ACK, OT_ID_DHW_TEMP, otFromFloat(cache.dhwTemp));
+      case OT_ID_OUTSIDE_TEMP:
+        return otEncode(OT_MSG_READ_ACK, OT_ID_OUTSIDE_TEMP, otFromFloat(cache.outsideTemp));
       case OT_ID_RETURN_TEMP:
         return otEncode(OT_MSG_READ_ACK, OT_ID_RETURN_TEMP, otFromFloat(cache.returnTemp));
       case OT_ID_DHW_BOUNDS:
@@ -217,8 +256,21 @@ struct OpenThermMitm {
         }
         return otEncode(OT_MSG_READ_ACK, OT_ID_DHW_SETPOINT, otFromFloat(cache.dhwSetpoint));
       case OT_ID_MAX_CH_SETPOINT:
+        if (req.type == OT_MSG_WRITE_DATA) {
+          cache.maxChSetpoint = otToFloat(req.value);
+          return otEncode(OT_MSG_WRITE_ACK, OT_ID_MAX_CH_SETPOINT, req.value);
+        }
+        return otEncode(OT_MSG_READ_ACK, OT_ID_MAX_CH_SETPOINT, otFromFloat(cache.maxChSetpoint));
+      case OT_ID_OT_VER_MASTER:
         return otEncode(req.type == OT_MSG_WRITE_DATA ? OT_MSG_WRITE_ACK : OT_MSG_READ_ACK,
-                        OT_ID_MAX_CH_SETPOINT, otFromFloat(65.0f));
+                        OT_ID_OT_VER_MASTER, req.value);
+      case OT_ID_OT_VER_SLAVE:
+        return otEncode(OT_MSG_READ_ACK, OT_ID_OT_VER_SLAVE, otFromFloat(2.2f));
+      case OT_ID_MASTER_VER:
+        return otEncode(req.type == OT_MSG_WRITE_DATA ? OT_MSG_WRITE_ACK : OT_MSG_READ_ACK,
+                        OT_ID_MASTER_VER, req.value);
+      case OT_ID_SLAVE_VER:
+        return otEncode(OT_MSG_READ_ACK, OT_ID_SLAVE_VER, (1 << 8) | 0);
       default:
         return otEncode(OT_MSG_UNKNOWN_DATA_ID, req.id, req.value);
     }
