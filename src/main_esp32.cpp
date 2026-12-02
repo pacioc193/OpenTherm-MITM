@@ -15,7 +15,7 @@
   #define BOARD_NAME "esp32dev"
 #endif
 
-static const char* FW_VERSION = "0.4.0-debug";
+static const char* FW_VERSION = "0.5.0-usb";
 
 // ESP32 pin callbacks for portable OpenThermMitm core
 static bool     IRAM_ATTR readThermostatTx()         { return digitalRead(PIN_THERM_TX) != 0; }
@@ -31,6 +31,7 @@ static OpenThermMitm mitm = {
 
 static WebServer server(80);
 static bool otaSuccess = false;
+static String serialLine;
 
 void IRAM_ATTR handleThermostatPin() { mitm.onThermostatTxChange(); }
 void IRAM_ATTR handleBoilerPin()     { mitm.onBoilerRxChange(); }
@@ -74,6 +75,106 @@ static void setupPins() {
 
   attachInterrupt(digitalPinToInterrupt(PIN_THERM_TX), handleThermostatPin, CHANGE);
   attachInterrupt(digitalPinToInterrupt(PIN_BOILER_RX), handleBoilerPin, CHANGE);
+}
+
+static String buildDebugJson() {
+  const BoilerCache& c = mitm.cache;
+  uint32_t nowMs = millis();
+  String out;
+  out.reserve(4096);
+
+  char hdr[420];
+  snprintf(hdr, sizeof(hdr),
+    "{\"version\":\"%s\",\"mode\":\"%s\",\"uptime_s\":%lu,\"rssi\":%d,"
+    "\"ch\":%s,\"dhw\":%s,\"flame\":%s,\"tset\":%.1f,\"boiler_t\":%.1f,\"return_t\":%.1f,"
+    "\"dhw_t\":%.1f,\"mod\":%.0f,\"bar\":%.2f,"
+    "\"therm_frames\":%lu,\"boil_frames\":%lu,\"therm_edges\":%lu,\"boil_edges\":%lu,\"ids\":[",
+    FW_VERSION, modeName(mitm.mode), (unsigned long)(nowMs / 1000UL),
+    WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0,
+    c.chActive ? "true" : "false", c.dhwActive ? "true" : "false", c.flameOn ? "true" : "false",
+    c.tSet, c.boilerTemp, c.returnTemp, c.dhwTemp, c.modulation, c.pressure,
+    (unsigned long)mitm.thermRx.frameCount, (unsigned long)mitm.boilerRx.frameCount,
+    (unsigned long)mitm.thermostatEdges, (unsigned long)mitm.boilerEdges);
+  out += hdr;
+
+  bool first = true;
+  for (int i = 0; i < OpenThermMitm::MAX_IDS; i++) {
+    const IdEntry& ent = mitm.idTable[i];
+    if (!ent.used) continue;
+    char row[140];
+    snprintf(row, sizeof(row),
+      "%s{\"id\":%u,\"name\":\"%s\",\"req\":\"0x%08lX\",\"rep\":\"0x%08lX\",\"cnt\":%lu,\"age_s\":%.1f}",
+      first ? "" : ",", ent.id, otIdName(ent.id),
+      (unsigned long)ent.reqRaw, (unsigned long)ent.repRaw,
+      (unsigned long)ent.count, (nowMs - ent.lastMs) / 1000.0f);
+    out += row;
+    first = false;
+  }
+
+  out += "],\"log\":[";
+  uint32_t total = mitm.logSeq;
+  uint32_t count = total < OpenThermMitm::LOG_SIZE ? total : OpenThermMitm::LOG_SIZE;
+  first = true;
+  for (uint32_t k = 0; k < count; k++) {
+    uint32_t seq = total - k;
+    const FrameLogEntry& e = mitm.logBuf[(seq - 1) % OpenThermMitm::LOG_SIZE];
+    OpenThermFrame f = otDecode(e.raw);
+    char row[180];
+    snprintf(row, sizeof(row),
+      "%s{\"seq\":%lu,\"ms\":%lu,\"dir\":\"%s\",\"mod\":%s,\"type\":\"%s\",\"id\":%u,\"name\":\"%s\","
+      "\"raw\":\"0x%08lX\",\"val\":\"0x%04X\",\"f88\":%.2f,\"ok\":%s}",
+      first ? "" : ",",
+      (unsigned long)e.seq, (unsigned long)e.timeMs, dirName(e.dir), e.modified ? "true" : "false",
+      otMsgTypeName(f.type), f.id, otIdName(f.id),
+      (unsigned long)e.raw, f.value, otToFloat(f.value), f.parityOk ? "true" : "false");
+    out += row;
+    first = false;
+  }
+  out += "]}";
+  return out;
+}
+
+// USB Serial command handler (used by usb_proxy.py when no Wi-Fi is available)
+static void handleSerialCommand(String cmd) {
+  cmd.trim();
+  if (cmd.length() == 0) return;
+
+  if (cmd == "DEBUG") {
+    Serial.print("JSON:");
+    Serial.println(buildDebugJson());
+  } else if (cmd == "MODE fake") {
+    mitm.setMode(MODE_FAKE_BOILER);
+    Serial.println("OK:mode=fake");
+  } else if (cmd == "MODE mirror") {
+    mitm.setMode(MODE_MIRROR);
+    Serial.println("OK:mode=mirror");
+  } else if (cmd == "MODE mitm") {
+    mitm.setMode(MODE_MITM);
+    Serial.println("OK:mode=mitm");
+  } else if (cmd.startsWith("OT ")) {
+    int ch = 0, wd = 300;
+    float tset = 45.0f;
+    if (sscanf(cmd.c_str() + 3, "%d %f %d", &ch, &tset, &wd) >= 2) {
+      mitm.setRemoteCommand(ch != 0, tset, (uint32_t)wd, millis());
+      Serial.println("OK:ot_cmd");
+    }
+  } else if (cmd == "REBOOT") {
+    Serial.println("OK:reboot");
+    delay(100);
+    ESP.restart();
+  }
+}
+
+static void pollSerial() {
+  while (Serial.available()) {
+    char c = (char)Serial.read();
+    if (c == '\n') {
+      handleSerialCommand(serialLine);
+      serialLine = "";
+    } else if (c != '\r' && serialLine.length() < 96) {
+      serialLine += c;
+    }
+  }
 }
 
 static String findAssetId(const String& json, const String& assetName) {
@@ -138,7 +239,6 @@ static bool updateFromGitHub(String& errOut) {
   return true;
 }
 
-// Live Nerd Debug Console (polls /debug every 500 ms, zero external assets)
 static void onHomePage() {
   static const char PAGE[] PROGMEM = R"HTML(<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -217,7 +317,7 @@ static void onStatus() {
     "\"therm_edges\":%lu,\"boil_edges\":%lu,"
     "\"last_therm\":\"0x%08lX\",\"last_boil\":\"0x%08lX\"}",
     FW_VERSION, BOARD_NAME, modeName(mitm.mode),
-    (unsigned long)(millis() / 1000UL), WiFi.RSSI(),
+    (unsigned long)(millis() / 1000UL), WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0,
     c.chActive ? "true" : "false", c.dhwActive ? "true" : "false", c.flameOn ? "true" : "false",
     c.tSet, c.boilerTemp, c.returnTemp, c.dhwTemp, c.modulation, c.pressure,
     mitm.cmd.active ? "true" : "false",
@@ -227,61 +327,8 @@ static void onStatus() {
   server.send(200, "application/json", json);
 }
 
-// Full nerd JSON: cache + all seen Data IDs + last 32 frames (newest first)
 static void onDebug() {
-  const BoilerCache& c = mitm.cache;
-  uint32_t nowMs = millis();
-  String out;
-  out.reserve(4096);
-
-  char hdr[420];
-  snprintf(hdr, sizeof(hdr),
-    "{\"version\":\"%s\",\"mode\":\"%s\",\"uptime_s\":%lu,\"rssi\":%d,"
-    "\"ch\":%s,\"dhw\":%s,\"flame\":%s,\"tset\":%.1f,\"boiler_t\":%.1f,\"return_t\":%.1f,"
-    "\"dhw_t\":%.1f,\"mod\":%.0f,\"bar\":%.2f,"
-    "\"therm_frames\":%lu,\"boil_frames\":%lu,\"therm_edges\":%lu,\"boil_edges\":%lu,\"ids\":[",
-    FW_VERSION, modeName(mitm.mode), (unsigned long)(nowMs / 1000UL), WiFi.RSSI(),
-    c.chActive ? "true" : "false", c.dhwActive ? "true" : "false", c.flameOn ? "true" : "false",
-    c.tSet, c.boilerTemp, c.returnTemp, c.dhwTemp, c.modulation, c.pressure,
-    (unsigned long)mitm.thermRx.frameCount, (unsigned long)mitm.boilerRx.frameCount,
-    (unsigned long)mitm.thermostatEdges, (unsigned long)mitm.boilerEdges);
-  out += hdr;
-
-  bool first = true;
-  for (int i = 0; i < OpenThermMitm::MAX_IDS; i++) {
-    const IdEntry& ent = mitm.idTable[i];
-    if (!ent.used) continue;
-    char row[140];
-    snprintf(row, sizeof(row),
-      "%s{\"id\":%u,\"name\":\"%s\",\"req\":\"0x%08lX\",\"rep\":\"0x%08lX\",\"cnt\":%lu,\"age_s\":%.1f}",
-      first ? "" : ",", ent.id, otIdName(ent.id),
-      (unsigned long)ent.reqRaw, (unsigned long)ent.repRaw,
-      (unsigned long)ent.count, (nowMs - ent.lastMs) / 1000.0f);
-    out += row;
-    first = false;
-  }
-
-  out += "],\"log\":[";
-  uint32_t total = mitm.logSeq;
-  uint32_t count = total < OpenThermMitm::LOG_SIZE ? total : OpenThermMitm::LOG_SIZE;
-  first = true;
-  for (uint32_t k = 0; k < count; k++) {
-    uint32_t seq = total - k; // Newest first
-    const FrameLogEntry& e = mitm.logBuf[(seq - 1) % OpenThermMitm::LOG_SIZE];
-    OpenThermFrame f = otDecode(e.raw);
-    char row[180];
-    snprintf(row, sizeof(row),
-      "%s{\"seq\":%lu,\"ms\":%lu,\"dir\":\"%s\",\"mod\":%s,\"type\":\"%s\",\"id\":%u,\"name\":\"%s\","
-      "\"raw\":\"0x%08lX\",\"val\":\"0x%04X\",\"f88\":%.2f,\"ok\":%s}",
-      first ? "" : ",",
-      (unsigned long)e.seq, (unsigned long)e.timeMs, dirName(e.dir), e.modified ? "true" : "false",
-      otMsgTypeName(f.type), f.id, otIdName(f.id),
-      (unsigned long)e.raw, f.value, otToFloat(f.value), f.parityOk ? "true" : "false");
-    out += row;
-    first = false;
-  }
-  out += "]}";
-  server.send(200, "application/json", out);
+  server.send(200, "application/json", buildDebugJson());
 }
 
 static void onMode() {
@@ -341,8 +388,9 @@ static void connectWiFi() {
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
+  // Short 3s wait so USB-only work mode boots immediately without Wi-Fi
   uint32_t start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < 15000UL) delay(250);
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 3000UL) delay(100);
   if (WiFi.status() == WL_CONNECTED) MDNS.begin(DEVICE_HOST);
 }
 
@@ -365,6 +413,7 @@ void setup() {
 }
 
 void loop() {
+  pollSerial();
   mitm.loop(millis());
   server.handleClient();
 }

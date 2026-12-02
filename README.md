@@ -22,6 +22,7 @@ flash.bat esp32 ota          :: Compila e invia subito via OTA a opentherm-mitm.
 flash.bat esp32c3 usb        :: Per ESP32-C3 (o esp32s3)
 flash.bat nrf usb            :: Compila e carica su Seeed XIAO nRF52840 via USB
 flash.bat monitor            :: Monitor seriale 115200
+usb_proxy.bat                :: Proxy USB senza Wi-Fi -> apri http://localhost:8080 (richiede: pip install pyserial)
 ```
 
 ## I 6 step già predisposti
