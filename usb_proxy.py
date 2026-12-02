@@ -137,14 +137,16 @@ tr.stale{opacity:0.55}
 <!-- PANNELLO COLLASSABILE: BTHOME V2 BLE BEACON -->
 <details class="panel" open>
   <summary>BTHome v2 BLE Beacon (UUID 0xFCD2 &mdash; per Shelly BLU Gateway / Home Assistant / nRF)</summary>
-  <div class="bar" style="margin-bottom:4px">
+  <div class="bar" style="margin-bottom:6px">
     <span class="pill pill-on">BLE ATTIVO</span>
     <span>Nome: <code>OT-MITM</code></span>
     <span>MAC: <code id="btMac">--</code></span>
-    <span>Packet ID: <code id="btPkt">0</code></span>
+    <span>Batteria: <span id="btBat" class="pill pill-off">-- %</span></span>
+    <span>RSSI: <code id="btRssi">--</code></span>
+    <span>Packet ID: <code id="btPkt">0</code> (<code id="btType">--</code>)</span>
   </div>
   <div class="muted">Service Data Hex (<code>0xFCD2</code>): <code id="btHex" style="color:#79c0ff">--</code></div>
-  <div class="muted" style="margin-top:4px">Campi trasmessi ogni 5s: <b>BoilerT</b>, <b>ReturnT</b>, <b>DhwT</b>, <b>RoomT</b> (<code>0x02</code>, 0.01&deg;C), <b>Fiamma</b> (<code>0x0F</code>), <b>Batteria</b> (<code>0x01</code>).</div>
+  <div id="btDecoded" class="muted" style="margin-top:6px;color:#c9d1d9">In attesa di pacchetti BTHome v2...</div>
 </details>
 
 <!-- PANNELLO COLLASSABILE: SCANNER ID CALDAIA (0..127) -->
@@ -408,10 +410,36 @@ async function refresh(){
     document.getElementById('hdrInfo').textContent=
       'Mode: '+j.mode+' | Up: '+j.uptime_s+'s | Frames T:'+j.therm_frames+' B:'+j.boil_frames+' | Edges T:'+j.therm_edges;
 
-    // BTHome v2 beacon info
+    // BTHome v2 beacon info (decoded)
     document.getElementById('btMac').textContent=j.bthome_mac||'--';
     document.getElementById('btPkt').textContent=j.bthome_pkt||0;
+    document.getElementById('btType').textContent=j.bthome_type||'--';
     document.getElementById('btHex').textContent=j.bthome_hex||'--';
+    document.getElementById('btRssi').textContent=(j.rssi && j.rssi!==0)?(j.rssi+' dBm'):'--';
+    const batEl=document.getElementById('btBat');
+    if(j.battery!==null && j.battery!==undefined){
+      batEl.textContent=j.battery+'%';
+      batEl.className='pill '+(j.battery>=50?'pill-on':(j.battery>=20?'pill-off':'pill-err'));
+    }else{
+      batEl.textContent='-- %';
+      batEl.className='pill pill-off';
+    }
+    const btParts=[];
+    if(j.bthome_temps && j.bthome_temps.length){
+      const lbl=['BoilerT','ReturnT','DhwT','RoomT','TSet'];
+      btParts.push('<b>TEMPS:</b> '+j.bthome_temps.map((v,i)=>(lbl[i]||('T'+i))+'=<code>'+v.toFixed(2)+'&deg;C</code>').join(' | '));
+    }
+    const b2=[];
+    if(j.battery!==null && j.battery!==undefined) b2.push('Bat=<code>'+j.battery+'%</code>');
+    if(j.bthome_bar!==null && j.bthome_bar!==undefined) b2.push('Bar=<code>'+j.bthome_bar.toFixed(2)+'</code>');
+    if(j.bthome_mod!==null && j.bthome_mod!==undefined) b2.push('Mod=<code>'+j.bthome_mod+'%</code>');
+    if(j.bthome_ch!==null && j.bthome_ch!==undefined) b2.push('CH=<code>'+(j.bthome_ch?'ON':'off')+'</code>');
+    if(j.bthome_dhw!==null && j.bthome_dhw!==undefined) b2.push('DHW=<code>'+(j.bthome_dhw?'ON':'off')+'</code>');
+    if(j.bthome_flame!==null && j.bthome_flame!==undefined) b2.push('Fiamma=<code>'+(j.bthome_flame?'ON':'off')+'</code>');
+    if(j.bthome_fault!==null && j.bthome_fault!==undefined) b2.push('Guasto=<code>'+(j.bthome_fault?'FAULT':'ok')+'</code>');
+    if(j.bthome_fault_code!==null && j.bthome_fault_code!==undefined) b2.push('OEM=<code>'+j.bthome_fault_code+'</code>');
+    if(b2.length) btParts.push('<b>BOILER:</b> '+b2.join(' | '));
+    document.getElementById('btDecoded').innerHTML=btParts.length?btParts.join('<br>'):'In attesa di pacchetti BTHome v2...';
 
     // Boiler ID scanner state
     if(j.scan){
@@ -561,6 +589,16 @@ live_state = {
     "bthome_pkt": 0,
     "bthome_mac": "--",
     "bthome_hex": "--",
+    "bthome_type": "--",
+    "bthome_temps": [],
+    "bthome_bar": None,
+    "bthome_mod": None,
+    "bthome_ch": None,
+    "bthome_dhw": None,
+    "bthome_flame": None,
+    "bthome_fault": None,
+    "bthome_fault_code": None,
+    "battery": None,
     "link": "USB",
     "link_detail": "--",
     "link_connected": False,
@@ -641,6 +679,75 @@ def handle_ble_line(line: str):
     print(f"[BLE] {line}", flush=True)
 
 
+def decode_bthome_v2(data: bytes):
+    """Decode BTHome v2 Service Data payload (0xFCD2) from OT-MITM (TEMPS or BOILER packet)."""
+    import struct
+    if not data or (data[0] & 0xE0) != 0x40:
+        return None
+    i = 1
+    out = {"packet_id": 0, "temps": []}
+    while i < len(data):
+        oid = data[i]; i += 1
+        if oid == 0x00 and i < len(data):
+            out["packet_id"] = data[i]; i += 1
+        elif oid == 0x01 and i < len(data):
+            out["battery"] = data[i]; i += 1
+        elif oid == 0x02 and i + 1 < len(data):
+            raw = struct.unpack_from("<h", data, i)[0]
+            out["temps"].append(raw / 100.0); i += 2
+        elif oid == 0x04 and i + 2 < len(data):
+            raw = data[i] | (data[i + 1] << 8) | (data[i + 2] << 16)
+            out["bar"] = raw / 100000.0; i += 3
+        elif oid == 0x0F and i < len(data):
+            out["ch"] = bool(data[i]); i += 1
+        elif oid == 0x10 and i < len(data):
+            out["dhw"] = bool(data[i]); i += 1
+        elif oid == 0x1B and i < len(data):
+            out["flame"] = bool(data[i]); i += 1
+        elif oid == 0x20 and i < len(data):
+            out["fault"] = bool(data[i]); i += 1
+        elif oid == 0x2E and i < len(data):
+            out["mod"] = data[i]; i += 1
+        elif oid == 0x3D and i + 1 < len(data):
+            out["fault_code"] = struct.unpack_from("<H", data, i)[0]; i += 2
+        else:
+            break
+    return out
+
+
+def update_live_from_bthome(payload: bytes, rssi=None):
+    parsed = decode_bthome_v2(payload)
+    if not parsed:
+        return None
+    with state_lock:
+        live_state["bthome_pkt"] = parsed["packet_id"]
+        live_state["bthome_hex"] = payload.hex().upper()
+        if rssi is not None:
+            live_state["rssi"] = int(rssi)
+        if parsed["temps"]:
+            live_state["bthome_type"] = "TEMPS"
+            live_state["bthome_temps"] = parsed["temps"]
+        else:
+            live_state["bthome_type"] = "BOILER"
+            if "battery" in parsed:
+                live_state["battery"] = parsed["battery"]
+            if "bar" in parsed:
+                live_state["bthome_bar"] = parsed["bar"]
+            if "mod" in parsed:
+                live_state["bthome_mod"] = parsed["mod"]
+            if "ch" in parsed:
+                live_state["bthome_ch"] = parsed["ch"]
+            if "dhw" in parsed:
+                live_state["bthome_dhw"] = parsed["dhw"]
+            if "flame" in parsed:
+                live_state["bthome_flame"] = parsed["flame"]
+            if "fault" in parsed:
+                live_state["bthome_fault"] = parsed["fault"]
+            if "fault_code" in parsed:
+                live_state["bthome_fault_code"] = parsed["fault_code"]
+    return parsed
+
+
 def ble_worker_thread():
     try:
         from bleak import BleakClient, BleakScanner
@@ -655,12 +762,43 @@ def ble_worker_thread():
     async def loop_ble():
         while True:
             try:
-                print("[BLE] Scanning for 'OT-MITM' (or BTHome 0xFCD2)...", flush=True)
-                def matches(device, adv):
-                    name = (device.name or adv.local_name or "")
-                    return name == "OT-MITM"
+                print("[BLE] Scanning for 'OT-MITM' + BTHome v2 (0xFCD2)...", flush=True)
+                found_dev = None
+                got_battery = False
+                seen_bthome = {}  # addr -> list of (payload, rssi) seen before scan-response name arrives
 
-                dev = await BleakScanner.find_device_by_filter(matches, timeout=8.0)
+                def process_bthome(payload, rssi):
+                    nonlocal got_battery
+                    p = update_live_from_bthome(payload, rssi)
+                    if p and "battery" in p:
+                        got_battery = True
+                        print(f"[BTHome] BOILER pkt={p['packet_id']} Bat={p['battery']}% Bar={p.get('bar',0):.2f} Mod={p.get('mod',0)}% RSSI={rssi}dBm", flush=True)
+                    elif p and p["temps"]:
+                        print(f"[BTHome] TEMPS  pkt={p['packet_id']} T={p['temps']} RSSI={rssi}dBm", flush=True)
+
+                def on_detect(device, adv):
+                    nonlocal found_dev
+                    name = (device.name or adv.local_name or "")
+                    payload = (adv.service_data or {}).get(BTHOME_UUID)
+                    if payload:
+                        seen_bthome.setdefault(device.address, []).append((payload, adv.rssi))
+                    if name == "OT-MITM" or (found_dev and device.address == found_dev.address):
+                        if found_dev is None:
+                            found_dev = device
+                            for prev_p, prev_r in seen_bthome.get(device.address, []):
+                                process_bthome(prev_p, prev_r)
+                            seen_bthome.pop(device.address, None)
+                        elif payload:
+                            process_bthome(payload, adv.rssi)
+
+                async with BleakScanner(on_detect):
+                    # Wait up to 10s to catch OT-MITM + BTHome v2 battery packet (alternates every 4s)
+                    for _ in range(100):
+                        if found_dev and (got_battery or live_state["battery"] is not None):
+                            break
+                        await asyncio.sleep(0.1)
+
+                dev = found_dev
                 if not dev:
                     await asyncio.sleep(1.0)
                     continue
@@ -829,6 +967,11 @@ def reader_thread():
                             ):
                                 if k in j:
                                     live_state[k] = j[k]
+                        if j.get("bthome_hex") and j["bthome_hex"] != "--":
+                            try:
+                                update_live_from_bthome(bytes.fromhex(j["bthome_hex"]))
+                            except ValueError:
+                                pass
                     except ValueError:
                         pass
                 elif line == "SCAN:START":
