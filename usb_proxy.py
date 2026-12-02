@@ -658,7 +658,7 @@ def ble_worker_thread():
                 print("[BLE] Scanning for 'OT-MITM' (or BTHome 0xFCD2)...", flush=True)
                 def matches(device, adv):
                     name = (device.name or adv.local_name or "")
-                    return name == "OT-MITM" or BTHOME_UUID in (adv.service_data or {})
+                    return name == "OT-MITM"
 
                 dev = await BleakScanner.find_device_by_filter(matches, timeout=8.0)
                 if not dev:

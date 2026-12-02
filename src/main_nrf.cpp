@@ -17,24 +17,34 @@ static BLEService        otService(OT_GATT_SVC_UUID_LE);
 static BLECharacteristic otCmdChar(OT_GATT_CMD_UUID_LE);
 static BLECharacteristic otStatChar(OT_GATT_STAT_UUID_LE);
 
-// Read internal VDD voltage (2xAA on 3V3 pin) via nRF52840 SAADC (no external wires needed)
+// Read internal VDD voltage (2xAA on 3V3 pin) via nRF52840 SAADC (timeout-safe, no external wires)
 static uint8_t readVddBatteryPct() {
-  int16_t raw = 0;
+  static volatile int16_t raw = 0;
+  raw = 0;
+  NRF_SAADC->ENABLE = SAADC_ENABLE_ENABLE_Disabled;
+  for (int i = 0; i < 8; i++) {
+    NRF_SAADC->CH[i].PSELP = SAADC_CH_PSELP_PSELP_NC;
+    NRF_SAADC->CH[i].PSELN = SAADC_CH_PSELN_PSELN_NC;
+  }
   NRF_SAADC->RESOLUTION = SAADC_RESOLUTION_VAL_10bit;
-  NRF_SAADC->ENABLE = SAADC_ENABLE_ENABLE_Enabled;
+  NRF_SAADC->OVERSAMPLE = SAADC_OVERSAMPLE_OVERSAMPLE_Bypass;
+  NRF_SAADC->SAMPLERATE = SAADC_SAMPLERATE_MODE_Task << SAADC_SAMPLERATE_MODE_Pos;
   NRF_SAADC->CH[0].CONFIG = (SAADC_CH_CONFIG_GAIN_Gain1_6 << SAADC_CH_CONFIG_GAIN_Pos) |
                             (SAADC_CH_CONFIG_REFSEL_Internal << SAADC_CH_CONFIG_REFSEL_Pos) |
                             (SAADC_CH_CONFIG_TACQ_10us << SAADC_CH_CONFIG_TACQ_Pos);
   NRF_SAADC->CH[0].PSELP = SAADC_CH_PSELP_PSELP_VDD;
-  NRF_SAADC->CH[0].PSELN = SAADC_CH_PSELN_PSELN_NC;
   NRF_SAADC->RESULT.PTR = (uint32_t)&raw;
   NRF_SAADC->RESULT.MAXCNT = 1;
+  NRF_SAADC->ENABLE = SAADC_ENABLE_ENABLE_Enabled;
+
+  uint32_t t0 = micros();
   NRF_SAADC->EVENTS_STARTED = 0;
   NRF_SAADC->TASKS_START = 1;
-  while (!NRF_SAADC->EVENTS_STARTED) {}
+  while (!NRF_SAADC->EVENTS_STARTED && (micros() - t0 < 2000UL)) {}
   NRF_SAADC->EVENTS_END = 0;
   NRF_SAADC->TASKS_SAMPLE = 1;
-  while (!NRF_SAADC->EVENTS_END) {}
+  while (!NRF_SAADC->EVENTS_END && (micros() - t0 < 4000UL)) {}
+  NRF_SAADC->TASKS_STOP = 1;
   NRF_SAADC->ENABLE = SAADC_ENABLE_ENABLE_Disabled;
 
   // 10-bit, 0.6V ref, 1/6 gain => full scale 3.6V -> mV = raw * 3600 / 1024
@@ -142,6 +152,7 @@ static void updateBTHomeAdvertising() {
   Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, svcData, 2 + n);
   Bluefruit.ScanResponse.clearData();
   Bluefruit.ScanResponse.addName();
+  Bluefruit.Advertising.restartOnDisconnect(true);
   Bluefruit.Advertising.setInterval(800, 1600); // 500 ms .. 1 s (low power on 2xAA)
   Bluefruit.Advertising.start(0);
 }

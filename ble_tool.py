@@ -120,9 +120,7 @@ async def find_target():
 
     def matches(device, adv):
         name = (device.name or adv.local_name or "")
-        if name == TARGET_NAME:
-            return True
-        return BTHOME_UUID in (adv.service_data or {})
+        return name == TARGET_NAME
 
     dev = await BleakScanner.find_device_by_filter(matches, timeout=8.0)
     if not dev:
