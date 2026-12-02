@@ -10,6 +10,7 @@ Usage:
                                                         -> Send any key=val settings via GATT
   python ble_tool.py beacon <mode> <ch> <tset> <max_mod> <wd_min>
                                                         -> Broadcast Shelly-compatible BLE Command Beacon (WinRT)
+  python ble_tool.py ota [firmware.zip]                 -> Wireless BLE DFU OTA update for XIAO nRF52840
   python ble_tool.py cmd <mode> <ch> <tset> <wd_min>    -> Legacy 4-byte binary GATT command
 """
 
@@ -217,6 +218,96 @@ def run_beacon_tx(mode_str, ch_str, tset_str, max_mod_str, wd_str, duration_s=8.
         print("[BEACON] Stopped.", flush=True)
 
 
+DFU_CTRL_UUID = "00001531-1212-efde-1523-785feabcd123"
+DFU_PKT_UUID  = "00001532-1212-efde-1523-785feabcd123"
+
+
+async def run_nrf_ble_ota(zip_path: str):
+    import json
+    import zipfile
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        manifest = json.loads(zf.read("manifest.json").decode("utf-8"))["manifest"]["application"]
+        init_pkt = zf.read(manifest["dat_file"])
+        fw_bin = zf.read(manifest["bin_file"])
+    print(f"[OTA] Loaded {zip_path}: bin={len(fw_bin)} bytes, dat={len(init_pkt)} bytes")
+
+    # Step 1: Check if already in AdaDFU bootloader, otherwise trigger DFU from OT-MITM
+    dfu_dev = await BleakScanner.find_device_by_name("AdaDFU", timeout=3.0)
+    if not dfu_dev:
+        dev = await find_target()
+        print(f"[OTA] Triggering BLE DFU mode on {dev.name or TARGET_NAME} ({dev.address})...")
+        try:
+            async with BleakClient(dev) as client:
+                await client.start_notify(DFU_CTRL_UUID, lambda _s, _d: None)
+                await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x01, 0x04]), response=True)
+        except Exception:
+            pass  # Expected disconnect when nRF52 reboots into AdaDFU
+        await asyncio.sleep(2.0)
+        print("[OTA] Scanning for 'AdaDFU' bootloader...")
+        dfu_dev = await BleakScanner.find_device_by_name("AdaDFU", timeout=12.0)
+        if not dfu_dev:
+            print("[OTA] Could not find 'AdaDFU' device after reboot.")
+            sys.exit(1)
+
+    print(f"[OTA] Connecting to bootloader {dfu_dev.name} ({dfu_dev.address})...")
+    resp_q = asyncio.Queue()
+
+    def on_ctrl(_sender, data: bytearray):
+        resp_q.put_nowait(bytes(data))
+
+    async def wait_resp(expected_op: int, timeout=15.0):
+        while True:
+            r = await asyncio.wait_for(resp_q.get(), timeout=timeout)
+            if len(r) >= 3 and r[0] == 0x10 and r[1] == expected_op:
+                if r[2] != 0x01:
+                    raise RuntimeError(f"DFU error op=0x{expected_op:02X} status=0x{r[2]:02X}")
+                return r
+
+    async with BleakClient(dfu_dev) as client:
+        await client.start_notify(DFU_CTRL_UUID, on_ctrl)
+
+        # 1) Start DFU Application (op=0x01, type=0x04) + image sizes [SD(4), BL(4), APP(4)]
+        await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x01, 0x04]), response=True)
+        await client.write_gatt_char(DFU_PKT_UUID, struct.pack("<III", 0, 0, len(fw_bin)), response=False)
+        await wait_resp(0x01)
+
+        # 2) Receive Init Packet (op=0x02, start=0x00 -> data -> end=0x01)
+        await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x02, 0x00]), response=True)
+        for i in range(0, len(init_pkt), 20):
+            await client.write_gatt_char(DFU_PKT_UUID, init_pkt[i:i+20], response=False)
+        await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x02, 0x01]), response=True)
+        await wait_resp(0x02)
+
+        # 3) Set Packet Receipt Notification every 12 packets (op=0x08)
+        prn = 12
+        await client.write_gatt_char(DFU_CTRL_UUID, struct.pack("<BH", 0x08, prn), response=True)
+
+        # 4) Receive Firmware Image (op=0x03)
+        await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x03]), response=True)
+        total = len(fw_bin)
+        pkt_cnt = 0
+        for i in range(0, total, 20):
+            await client.write_gatt_char(DFU_PKT_UUID, fw_bin[i:i+20], response=False)
+            pkt_cnt += 1
+            if pkt_cnt % prn == 0:
+                await asyncio.wait_for(resp_q.get(), timeout=10.0)
+                pct = min(100, int((i + 20) * 100 / total))
+                print(f"\r[OTA] Uploading... {pct:3d}% ({min(i+20, total)}/{total} bytes)", end="", flush=True)
+        await wait_resp(0x03)
+        print("\n[OTA] Image received! Validating...")
+
+        # 5) Validate (op=0x04) & Activate + Reset (op=0x05)
+        await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x04]), response=True)
+        await wait_resp(0x04)
+        print("[OTA] Validated! Activating & rebooting XIAO nRF52840...")
+        try:
+            await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x05]), response=False)
+        except Exception:
+            pass
+        print("[OTA] Done! Device is rebooting with the new firmware.")
+
+
 def main():
     args = sys.argv[1:]
     try:
@@ -228,6 +319,9 @@ def main():
             asyncio.run(run_gatt_set(" ".join(args[1:])))
         elif args[0] == "beacon" and len(args) == 6:
             run_beacon_tx(args[1], args[2], args[3], args[4], args[5])
+        elif args[0] == "ota":
+            zp = args[1] if len(args) >= 2 else r".pio\build\xiao_nrf52840\firmware.zip"
+            asyncio.run(run_nrf_ble_ota(zp))
         elif args[0] == "cmd" and len(args) == 5:
             asyncio.run(run_gatt_cmd(args[1], args[2], args[3], args[4]))
         else:

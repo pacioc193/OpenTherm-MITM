@@ -12,9 +12,37 @@
 // - Step 5: BTHome v2 BLE advertising (UUID 0xFCD2) for Shelly BLU Gateway Gen3
 // - Step 6: Custom BLE GATT service for remote commands (ch, tset, mode, watchdog)
 
+static BLEDfu            bledfu;
 static BLEService        otService(OT_GATT_SVC_UUID_LE);
 static BLECharacteristic otCmdChar(OT_GATT_CMD_UUID_LE);
 static BLECharacteristic otStatChar(OT_GATT_STAT_UUID_LE);
+
+// Read internal VDD voltage (2xAA on 3V3 pin) via nRF52840 SAADC (no external wires needed)
+static uint8_t readVddBatteryPct() {
+  int16_t raw = 0;
+  NRF_SAADC->RESOLUTION = SAADC_RESOLUTION_VAL_10bit;
+  NRF_SAADC->ENABLE = SAADC_ENABLE_ENABLE_Enabled;
+  NRF_SAADC->CH[0].CONFIG = (SAADC_CH_CONFIG_GAIN_Gain1_6 << SAADC_CH_CONFIG_GAIN_Pos) |
+                            (SAADC_CH_CONFIG_REFSEL_Internal << SAADC_CH_CONFIG_REFSEL_Pos) |
+                            (SAADC_CH_CONFIG_TACQ_10us << SAADC_CH_CONFIG_TACQ_Pos);
+  NRF_SAADC->CH[0].PSELP = SAADC_CH_PSELP_PSELP_VDD;
+  NRF_SAADC->CH[0].PSELN = SAADC_CH_PSELN_PSELN_NC;
+  NRF_SAADC->RESULT.PTR = (uint32_t)&raw;
+  NRF_SAADC->RESULT.MAXCNT = 1;
+  NRF_SAADC->EVENTS_STARTED = 0;
+  NRF_SAADC->TASKS_START = 1;
+  while (!NRF_SAADC->EVENTS_STARTED) {}
+  NRF_SAADC->EVENTS_END = 0;
+  NRF_SAADC->TASKS_SAMPLE = 1;
+  while (!NRF_SAADC->EVENTS_END) {}
+  NRF_SAADC->ENABLE = SAADC_ENABLE_ENABLE_Disabled;
+
+  // 10-bit, 0.6V ref, 1/6 gain => full scale 3.6V -> mV = raw * 3600 / 1024
+  int32_t mv = ((int32_t)raw * 3600L) / 1024L;
+  if (mv <= 2000) return 0;
+  if (mv >= 3000) return 100;
+  return (uint8_t)(((mv - 2000L) * 100L) / 1000L);
+}
 
 // nRF52840 pin callbacks (only these 6 lines differ from ESP32!)
 static bool     readThermostatTx()         { return digitalRead(PIN_THERM_TX) != 0; }
@@ -62,7 +90,7 @@ static void updateBTHomeAdvertising() {
   ++bthomePacketId;
   size_t n = (bthomePacketId & 1U) == 0
       ? buildBTHomeTemps(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache)
-      : buildBTHomeBoiler(svcData + 2, sizeof(svcData) - 2, bthomePacketId, 100, mitm.cache);
+      : buildBTHomeBoiler(svcData + 2, sizeof(svcData) - 2, bthomePacketId, readVddBatteryPct(), mitm.cache);
 
   Bluefruit.Advertising.stop();
   Bluefruit.Advertising.clearData();
@@ -75,9 +103,12 @@ static void updateBTHomeAdvertising() {
 }
 
 static void setupBle() {
-  Bluefruit.begin();
+  Bluefruit.begin(1, 1); // 1 peripheral (BTHome/GATT/DFU) + 1 central (Shelly beacon scanner)
   Bluefruit.setTxPower(0);
   Bluefruit.setName("OT-MITM");
+
+  // Enable Adafruit/Nordic BLE DFU service for wireless Bluetooth OTA updates
+  bledfu.begin();
 
   otService.begin();
 
