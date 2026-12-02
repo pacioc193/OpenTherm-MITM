@@ -300,6 +300,7 @@ async def run_nrf_ble_ota(zip_path: str, retries=1):
             total = len(fw_bin)
             pkt_cnt = 0
             last_pct = -10
+            got_done = False
             for i in range(0, total, 20):
                 chunk = fw_bin[i:i+20]
                 await client.write_gatt_char(DFU_PKT_UUID, chunk, response=False)
@@ -308,6 +309,9 @@ async def run_nrf_ble_ota(zip_path: str, retries=1):
                 if pkt_cnt % prn == 0:
                     r = await asyncio.wait_for(resp_q.get(), timeout=10.0)
                     if len(r) >= 3 and r[0] == 0x10:
+                        if r[1] == 0x03 and r[2] == 0x01 and sent >= total:
+                            got_done = True
+                            break
                         raise RuntimeError(f"DFU error during transfer op=0x{r[1]:02X} status=0x{r[2]:02X} at {sent}/{total}")
                     if len(r) >= 5 and r[0] == 0x11:
                         rx_bytes = struct.unpack_from("<I", r, 1)[0]
@@ -317,7 +321,8 @@ async def run_nrf_ble_ota(zip_path: str, retries=1):
                     if pct >= last_pct + 10 or pct == 100:
                         last_pct = (pct // 10) * 10
                         print(f"[OTA] Uploading... {pct:3d}% ({sent}/{total} bytes)", flush=True)
-            await wait_resp(0x03)
+            if not got_done:
+                await wait_resp(0x03)
             print("[OTA] Image received! Validating...", flush=True)
 
             # 5) Validate (op=0x04) & Activate + Reset (op=0x05)
