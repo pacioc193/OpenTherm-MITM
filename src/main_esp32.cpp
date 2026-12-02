@@ -212,7 +212,7 @@ static bool updateFromGitHub(String& errOut) {
   String assetUrl = String("https://api.github.com/repos/") + GITHUB_REPO + "/releases/assets/" + assetId;
   const char* hdrs[] = { "Location" };
   if (!http.begin(client, assetUrl)) { errOut = "begin_asset_failed"; return false; }
-  http.setFollowRedirects(HTTPC_DISABLE_REDIRECTS);
+  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   http.collectHeaders(hdrs, 1);
   http.addHeader("User-Agent", DEVICE_HOST);
   http.addHeader("Accept", "application/octet-stream");

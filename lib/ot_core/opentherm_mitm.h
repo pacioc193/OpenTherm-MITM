@@ -83,6 +83,8 @@ struct OpenThermMitm {
   BoilerCache   cache;
   RemoteCommand cmd;
 
+  OpenThermMitm(const OpenThermPins& p) : pins(p) {}
+
   // Live debug ring buffer + per-ID table (zero heap allocation)
   FrameLogEntry logBuf[LOG_SIZE] = {};
   uint32_t      logSeq           = 0;
