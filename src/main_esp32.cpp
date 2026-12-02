@@ -395,7 +395,7 @@ static void connectWiFi() {
 }
 
 void setup() {
-  Serial.begin(115200);
+  Serial.begin(921600);
   esp_ota_mark_app_valid_cancel_rollback();
 
   setupPins();

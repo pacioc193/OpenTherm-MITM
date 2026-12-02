@@ -97,7 +97,7 @@ struct OpenThermMitm {
   volatile uint32_t boilerEdges     = 0;
 
   bool thermTxInvert   = false;
-  bool boilerRxInvert  = false;
+  bool boilerRxInvert  = true;  // EL 357N optocoupler is active-LOW (idle HIGH via pull-up 392)
   bool thermRxIdleHigh = true;  // Pin 4 of EL 357N has pull-up 392 -> idle HIGH
   bool boilerTxIdleHi  = false; // :L7 base idle LOW
 
