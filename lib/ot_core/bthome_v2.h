@@ -20,8 +20,8 @@
 //   0x04 = pressure (uint24, 0.01 hPa; 1 bar = 1000 hPa) -> pressure
 //   0x0F = generic boolean -> chActive
 //   0x10 = power boolean   -> dhwActive
-//   0x1B = heat boolean    -> flameOn
-//   0x20 = problem boolean -> fault
+//   0x1D = heat boolean    -> flameOn
+//   0x26 = problem boolean -> fault
 //   0x2E = humidity/pct    -> modulation % (0..100)
 //   0x3D = count (uint16)  -> faultCode (OEM error code)
 
@@ -79,10 +79,10 @@ static inline size_t buildBTHomeBoiler(uint8_t* out,
   out[i++] = 0x10; // DHW active
   out[i++] = c.dhwActive ? 1 : 0;
 
-  out[i++] = 0x1B; // Flame ON
+  out[i++] = 0x1D; // Flame ON (BTHome v2: heat)
   out[i++] = c.flameOn ? 1 : 0;
 
-  out[i++] = 0x20; // Fault / Problem
+  out[i++] = 0x26; // Fault / Problem (BTHome v2: problem)
   out[i++] = c.fault ? 1 : 0;
 
   out[i++] = 0x2E; // Modulation % (0..100)

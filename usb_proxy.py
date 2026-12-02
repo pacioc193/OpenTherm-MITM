@@ -702,9 +702,9 @@ def decode_bthome_v2(data: bytes):
             out["ch"] = bool(data[i]); i += 1
         elif oid == 0x10 and i < len(data):
             out["dhw"] = bool(data[i]); i += 1
-        elif oid == 0x1B and i < len(data):
+        elif oid == 0x1D and i < len(data):
             out["flame"] = bool(data[i]); i += 1
-        elif oid == 0x20 and i < len(data):
+        elif oid == 0x26 and i < len(data):
             out["fault"] = bool(data[i]); i += 1
         elif oid == 0x2E and i < len(data):
             out["mod"] = data[i]; i += 1
