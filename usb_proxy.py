@@ -78,7 +78,8 @@ tr.stale{opacity:0.55}
   <button id="bmitm" onclick="setMode('mitm')">MITM</button>
   <button onclick="paused=!paused;this.textContent=paused?'Resume':'Pause'">Pause</button>
   <button onclick="resetCan()">Reset Monitor</button>
-  <span class="muted" id="hdrInfo">USB 921600 baud &bull; connessione...</span>
+  <span class="pill pill-on" id="linkBadge">...</span>
+  <span class="muted" id="hdrInfo">connessione...</span>
 </div>
 
 <div class="two-col">
@@ -377,6 +378,14 @@ async function refresh(){
     const r=await fetch('/debug'); const j=await r.json();
     curState=j;
     ['fake','mirror','mitm'].forEach(m=>document.getElementById('b'+m).className=(j.mode===m?'act':''));
+    const lb=document.getElementById('linkBadge');
+    if(j.link==='BLE'){
+      lb.textContent='BLE WIRELESS ('+(j.link_detail||'scansione...')+')';
+      lb.className=j.link_connected?'pill pill-on':'pill pill-off';
+    }else{
+      lb.textContent='USB SERIAL ('+(j.link_detail||'COM')+')';
+      lb.className='pill pill-on';
+    }
     document.getElementById('hdrInfo').textContent=
       'Mode: '+j.mode+' | Up: '+j.uptime_s+'s | Frames T:'+j.therm_frames+' B:'+j.boil_frames+' | Edges T:'+j.therm_edges;
 
@@ -523,6 +532,9 @@ live_state = {
     "bthome_pkt": 0,
     "bthome_mac": "--",
     "bthome_hex": "--",
+    "link": "USB",
+    "link_detail": "--",
+    "link_connected": False,
 }
 scan_state = {"running": False, "progress": 0, "results": []}
 
@@ -620,6 +632,9 @@ def ble_worker_thread():
                 with state_lock:
                     live_state["bthome_mac"] = dev.address
                     live_state["version"] = "BLE-NUS"
+                    live_state["link"] = "BLE"
+                    live_state["link_detail"] = dev.address
+                    live_state["link_connected"] = True
 
                 buf = bytearray()
                 def on_notify(_sender, data: bytearray):
@@ -640,6 +655,8 @@ def ble_worker_thread():
                             print(f"[BLE-TX] {cmd}", flush=True)
                         except queue.Empty:
                             await asyncio.sleep(0.05)
+                with state_lock:
+                    live_state["link_connected"] = False
                 print("[BLE] Disconnected, reconnecting...", flush=True)
             except Exception as exc:
                 print(f"[BLE] Error: {exc}", flush=True)
@@ -938,6 +955,10 @@ def main():
     http_port = int(sys.argv[2]) if len(sys.argv) >= 3 else 8080
     if arg1 in ("ble", "--ble"):
         ble_mode = True
+        with state_lock:
+            live_state["link"] = "BLE"
+            live_state["link_detail"] = "scansione..."
+            live_state["link_connected"] = False
         threading.Thread(target=ble_worker_thread, daemon=True).start()
         print(f"[HTTP] OpenTherm-MITM BLE Proxy ready at http://localhost:{http_port}")
         ThreadingHTTPServer(("127.0.0.1", http_port), ProxyHandler).serve_forever()
@@ -947,6 +968,10 @@ def main():
         print("Missing pyserial. Install it with:  pip install pyserial")
         sys.exit(1)
     port = pick_port()
+    with state_lock:
+        live_state["link"] = "USB"
+        live_state["link_detail"] = f"{port} @ 921600"
+        live_state["link_connected"] = True
     print(f"[USB] Opening {port} @ 921600...")
     ser = serial.Serial(port, 921600, timeout=0.2)
     threading.Thread(target=reader_thread, daemon=True).start()
