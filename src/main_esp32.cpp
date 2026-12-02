@@ -69,8 +69,11 @@ class OtCmdCallbacks : public BLECharacteristicCallbacks {
 
 static void updateBTHomeAdvertising() {
   if (!bleAdv) return;
-  uint8_t payload[24];
-  size_t n = buildBTHomeV2(payload, sizeof(payload), ++bthomePacketId, 100, mitm.cache);
+  uint8_t payload[26];
+  ++bthomePacketId;
+  size_t n = (bthomePacketId & 1U) == 0
+      ? buildBTHomeTemps(payload, sizeof(payload), bthomePacketId, mitm.cache)
+      : buildBTHomeBoiler(payload, sizeof(payload), bthomePacketId, 100, mitm.cache);
   if (n == 0) return;
 
   // Format hex string (UUID 0xFCD2 little-endian + payload) for UI diagnostics
@@ -83,7 +86,7 @@ static void updateBTHomeAdvertising() {
 
   // Update GATT status characteristic too
   if (otStatChar) {
-    char stat[24];
+    char stat[48];
     size_t slen = otBuildGattStatus(stat, sizeof(stat), mitm);
     otStatChar->setValue((uint8_t*)stat, slen);
     if (bleConnected) otStatChar->notify();
@@ -564,7 +567,7 @@ void loop() {
   uint32_t now = millis();
   pollSerial();
   mitm.loop(now);
-  if (now - lastBthomeMs >= 5000UL) {
+  if (now - lastBthomeMs >= 2500UL) {
     lastBthomeMs = now;
     updateBTHomeAdvertising();
   }

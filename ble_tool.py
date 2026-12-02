@@ -4,13 +4,11 @@ Windows / Cross-platform BLE tool for OpenTherm-MITM (works identically on ESP32
 Requires: pip install bleak
 
 Usage:
-  python ble_tool.py                         -> Live BTHome v2 reader (UUID 0xFCD2)
-  python ble_tool.py status                  -> Connect via GATT and read status characteristic
-  python ble_tool.py cmd <mode> <ch> <tset> <wd_min>
-      mode: fake | mirror | mitm | keep
-      ch:   0 | 1
-      tset: flow temp in C (e.g. 55.0)
-      wd:   watchdog timeout in minutes (e.g. 10, or 0 to only change mode)
+  python ble_tool.py                                    -> Live dual-packet BTHome v2 reader (0xFCD2)
+  python ble_tool.py status                             -> Connect via GATT and read status characteristic
+  python ble_tool.py set "mode=mitm ch=1 tset=58.5 max_mod=80 wd=15"
+                                                        -> Send any key=val settings via GATT
+  python ble_tool.py cmd <mode> <ch> <tset> <wd_min>    -> Legacy 4-byte binary GATT command
 """
 
 import asyncio
@@ -23,7 +21,7 @@ except ImportError:
     print("Missing bleak. Install it with:  pip install bleak")
     sys.exit(1)
 
-BTHOME_UUID = "0000fcd2-0000-1000-8000-00805f9b34fb"
+BTHOME_UUID    = "0000fcd2-0000-1000-8000-00805f9b34fb"
 GATT_SVC_UUID  = "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
 GATT_CMD_UUID  = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
 GATT_STAT_UUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
@@ -35,31 +33,40 @@ MODE_MAP = {"fake": 0, "mirror": 1, "mitm": 2, "keep": 0xFF}
 def decode_bthome_v2(data: bytes):
     if not data or (data[0] & 0xE0) != 0x40:
         return None
-    out = {"packet_id": None, "battery": None, "temps": [], "flame": None}
+    out = {"packet_id": None, "temps": []}
     i = 1
     while i < len(data):
         oid = data[i]
         i += 1
         if oid == 0x00 and i < len(data):
-            out["packet_id"] = data[i]
-            i += 1
+            out["packet_id"] = data[i]; i += 1
         elif oid == 0x01 and i < len(data):
-            out["battery"] = data[i]
-            i += 1
+            out["battery"] = data[i]; i += 1
         elif oid == 0x02 and i + 1 < len(data):
             raw = struct.unpack_from("<h", data, i)[0]
-            out["temps"].append(raw / 100.0)
-            i += 2
+            out["temps"].append(raw / 100.0); i += 2
+        elif oid == 0x04 and i + 2 < len(data):
+            raw = data[i] | (data[i + 1] << 8) | (data[i + 2] << 16)
+            out["bar"] = raw / 100000.0; i += 3
         elif oid == 0x0F and i < len(data):
-            out["flame"] = bool(data[i])
-            i += 1
+            out["ch"] = bool(data[i]); i += 1
+        elif oid == 0x10 and i < len(data):
+            out["dhw"] = bool(data[i]); i += 1
+        elif oid == 0x1B and i < len(data):
+            out["flame"] = bool(data[i]); i += 1
+        elif oid == 0x20 and i < len(data):
+            out["fault"] = bool(data[i]); i += 1
+        elif oid == 0x2E and i < len(data):
+            out["mod"] = data[i]; i += 1
+        elif oid == 0x3D and i + 1 < len(data):
+            out["fault_code"] = struct.unpack_from("<H", data, i)[0]; i += 2
         else:
             break
     return out
 
 
 async def run_bthome_reader():
-    print(f"[BLE] Listening for BTHome v2 (0xFCD2) beacons from '{TARGET_NAME}' (Ctrl+C to stop)...")
+    print(f"[BLE] Listening for dual BTHome v2 (0xFCD2) packets from '{TARGET_NAME}' (Ctrl+C to stop)...")
     last_pkt = {}
 
     def on_detect(device, adv):
@@ -67,24 +74,33 @@ async def run_bthome_reader():
         payload = svc.get(BTHOME_UUID)
         if not payload:
             return
-        name = device.name or adv.local_name or "Unknown"
         parsed = decode_bthome_v2(payload)
         if not parsed:
             return
-        key = (device.address, parsed["packet_id"])
         if last_pkt.get(device.address) == parsed["packet_id"]:
             return
         last_pkt[device.address] = parsed["packet_id"]
-        t = parsed["temps"]
-        labels = ["BoilerT", "ReturnT", "DhwT", "RoomT"]
-        t_str = "  ".join(f"{labels[idx] if idx < len(labels) else f'T{idx}'}={val:.2f}C" for idx, val in enumerate(t))
-        flame = "ON" if parsed["flame"] else "off"
-        print(
-            f"[{name} | {device.address} | RSSI {adv.rssi} dBm] "
-            f"pkt={parsed['packet_id']} bat={parsed['battery']}% flame={flame}  {t_str}  "
-            f"hex={payload.hex().upper()}",
-            flush=True,
-        )
+        name = device.name or adv.local_name or TARGET_NAME
+        if parsed["temps"]:
+            labels = ["BoilerT", "ReturnT", "DhwT", "RoomT", "TSet"]
+            t_str = "  ".join(
+                f"{labels[idx] if idx < len(labels) else f'T{idx}'}={val:.2f}C"
+                for idx, val in enumerate(parsed["temps"])
+            )
+            print(
+                f"[TEMPS  | {name} {device.address} | {adv.rssi} dBm] pkt={parsed['packet_id']:3d}  {t_str}",
+                flush=True,
+            )
+        else:
+            print(
+                f"[BOILER | {name} {device.address} | {adv.rssi} dBm] pkt={parsed['packet_id']:3d}  "
+                f"CH={'ON' if parsed.get('ch') else 'off'}  "
+                f"DHW={'ON' if parsed.get('dhw') else 'off'}  "
+                f"Flame={'ON' if parsed.get('flame') else 'off'}  "
+                f"Fault={'ON' if parsed.get('fault') else 'off'}(E{parsed.get('fault_code',0):03d})  "
+                f"Mod={parsed.get('mod',0)}%  Bar={parsed.get('bar',0.0):.2f}  Bat={parsed.get('battery',0)}%",
+                flush=True,
+            )
 
     scanner = BleakScanner(detection_callback=on_detect)
     await scanner.start()
@@ -119,6 +135,16 @@ async def run_gatt_status():
         print(f"[GATT] Status: {raw.decode('utf-8', errors='replace')}")
 
 
+async def run_gatt_set(expr: str):
+    dev = await find_target()
+    async with BleakClient(dev) as client:
+        await client.write_gatt_char(GATT_CMD_UUID, expr.encode("ascii"), response=True)
+        print(f"[GATT] Sent SET: {expr}")
+        await asyncio.sleep(0.2)
+        raw = await client.read_gatt_char(GATT_STAT_UUID)
+        print(f"[GATT] Status: {raw.decode('utf-8', errors='replace')}")
+
+
 async def run_gatt_cmd(mode_str, ch_str, tset_str, wd_str):
     if mode_str not in MODE_MAP:
         print("Invalid mode. Use: fake | mirror | mitm | keep")
@@ -145,6 +171,8 @@ def main():
             asyncio.run(run_bthome_reader())
         elif args[0] == "status":
             asyncio.run(run_gatt_status())
+        elif args[0] == "set" and len(args) >= 2:
+            asyncio.run(run_gatt_set(" ".join(args[1:])))
         elif args[0] == "cmd" and len(args) == 5:
             asyncio.run(run_gatt_cmd(args[1], args[2], args[3], args[4]))
         else:

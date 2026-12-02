@@ -4,35 +4,38 @@
 #include <stddef.h>
 #include "opentherm_mitm.h"
 
-// BTHome v2 advertising payload builder (Service Data UUID 0xFCD2, unencrypted).
-// Ready for Shelly BLU Gateway Gen3 (Step 5).
-// Object IDs MUST be ordered from lowest to highest per BTHome v2 spec:
+// Dual BTHome v2 advertising payload builders (Service Data UUID 0xFCD2, unencrypted).
+// Portable between ESP32 and XIAO nRF52840.
+// Object IDs are strictly ordered low-to-high per BTHome v2 spec, and Packet A / B
+// use disjoint Object IDs so Home Assistant & Shelly BLU Gateway merge them cleanly
+// into one device without overwriting each other:
+//
+// Packet A (Temperatures, 18 bytes):
+//   0x00 = packet_id (uint8)
+//   0x02 = temperature (sint16, 0.01 C) x5 -> boilerTemp, returnTemp, dhwTemp, roomTemp, tSet
+//
+// Packet B (Boiler State & Diagnostics, 22 bytes):
 //   0x00 = packet_id (uint8)
 //   0x01 = battery % (uint8)
-//   0x02 = temperature (sint16, 0.01 C)  -> boilerTemp, returnTemp, dhwTemp
-//   0x0F = generic boolean (uint8)       -> flameOn
-//   0x2E = humidity/percent (uint8)      -> modulation % (or custom count)
+//   0x04 = pressure (uint24, 0.01 hPa; 1 bar = 1000 hPa) -> pressure
+//   0x0F = generic boolean -> chActive
+//   0x10 = power boolean   -> dhwActive
+//   0x1B = heat boolean    -> flameOn
+//   0x20 = problem boolean -> fault
+//   0x2E = humidity/pct    -> modulation % (0..100)
+//   0x3D = count (uint16)  -> faultCode (OEM error code)
 
-static inline size_t buildBTHomeV2(uint8_t* out,
-                                   size_t maxLen,
-                                   uint8_t packetId,
-                                   uint8_t batteryPct,
-                                   const BoilerCache& c) {
-  if (maxLen < 20) return 0;
+static inline size_t buildBTHomeTemps(uint8_t* out,
+                                      size_t maxLen,
+                                      uint8_t packetId,
+                                      const BoilerCache& c) {
+  if (maxLen < 18) return 0;
   size_t i = 0;
 
-  // BTHome v2 header: 0x40 = v2, unencrypted, regular interval
-  out[i++] = 0x40;
-
-  // 0x00: packet id
+  out[i++] = 0x40; // BTHome v2, unencrypted
   out[i++] = 0x00;
   out[i++] = packetId;
 
-  // 0x01: battery %
-  out[i++] = 0x01;
-  out[i++] = batteryPct;
-
-  // 0x02: temperatures (little-endian, 0.01 C)
   auto putTemp = [&](float tempC) {
     int16_t v = (int16_t)(tempC * 100.0f);
     out[i++] = 0x02;
@@ -43,10 +46,52 @@ static inline size_t buildBTHomeV2(uint8_t* out,
   putTemp(c.returnTemp);
   putTemp(c.dhwTemp);
   putTemp(c.roomTemp);
+  putTemp(c.tSet);
 
-  // 0x0F: flame active (boolean)
-  out[i++] = 0x0F;
+  return i;
+}
+
+static inline size_t buildBTHomeBoiler(uint8_t* out,
+                                       size_t maxLen,
+                                       uint8_t packetId,
+                                       uint8_t batteryPct,
+                                       const BoilerCache& c) {
+  if (maxLen < 22) return 0;
+  size_t i = 0;
+
+  out[i++] = 0x40; // BTHome v2, unencrypted
+  out[i++] = 0x00;
+  out[i++] = packetId;
+
+  out[i++] = 0x01; // battery %
+  out[i++] = batteryPct;
+
+  // 0x04: pressure in 0.01 hPa (1 bar = 1000 hPa -> bar * 100000)
+  uint32_t press = (c.pressure > 0.0f) ? (uint32_t)(c.pressure * 100000.0f + 0.5f) : 0UL;
+  out[i++] = 0x04;
+  out[i++] = (uint8_t)(press & 0xFF);
+  out[i++] = (uint8_t)((press >> 8) & 0xFF);
+  out[i++] = (uint8_t)((press >> 16) & 0xFF);
+
+  out[i++] = 0x0F; // CH active
+  out[i++] = c.chActive ? 1 : 0;
+
+  out[i++] = 0x10; // DHW active
+  out[i++] = c.dhwActive ? 1 : 0;
+
+  out[i++] = 0x1B; // Flame ON
   out[i++] = c.flameOn ? 1 : 0;
+
+  out[i++] = 0x20; // Fault / Problem
+  out[i++] = c.fault ? 1 : 0;
+
+  out[i++] = 0x2E; // Modulation % (0..100)
+  uint8_t modPct = (c.modulation < 0.0f) ? 0 : (c.modulation > 100.0f ? 100 : (uint8_t)(c.modulation + 0.5f));
+  out[i++] = modPct;
+
+  out[i++] = 0x3D; // OEM Fault Code (uint16)
+  out[i++] = c.faultCode;
+  out[i++] = 0x00;
 
   return i;
 }

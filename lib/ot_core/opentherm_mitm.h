@@ -72,11 +72,16 @@ struct BoilerCache {
 };
 
 struct RemoteCommand {
-  bool     active     = false;
-  bool     chEnable   = false;
-  bool     dhwEnable  = true;
-  float    tSet       = 45.0f;
-  uint32_t expiresMs  = 0;
+  bool     active        = false;
+  bool     chEnable      = false;
+  bool     dhwEnable     = true;
+  float    tSet          = 45.0f;
+  float    maxMod        = 100.0f;
+  bool     overrideDhwSet = false;
+  float    dhwSetpoint   = 50.0f;
+  bool     overrideMaxCh = false;
+  float    maxChSetpoint = 65.0f;
+  uint32_t expiresMs     = 0;
 };
 
 struct OpenThermMitm {
@@ -345,6 +350,15 @@ struct OpenThermMitm {
             mod = (outFrame != rawReq);
           } else if (req.id == OT_ID_TSET && req.type == OT_MSG_WRITE_DATA) {
             outFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_TSET, otFromFloat(cmd.tSet));
+            mod = (outFrame != rawReq);
+          } else if (req.id == OT_ID_MAX_REL_MOD && req.type == OT_MSG_WRITE_DATA) {
+            outFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_MAX_REL_MOD, otFromFloat(cmd.maxMod));
+            mod = (outFrame != rawReq);
+          } else if (req.id == OT_ID_DHW_SETPOINT && req.type == OT_MSG_WRITE_DATA && cmd.overrideDhwSet) {
+            outFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_DHW_SETPOINT, otFromFloat(cmd.dhwSetpoint));
+            mod = (outFrame != rawReq);
+          } else if (req.id == OT_ID_MAX_CH_SETPOINT && req.type == OT_MSG_WRITE_DATA && cmd.overrideMaxCh) {
+            outFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_MAX_CH_SETPOINT, otFromFloat(cmd.maxChSetpoint));
             mod = (outFrame != rawReq);
           }
         }

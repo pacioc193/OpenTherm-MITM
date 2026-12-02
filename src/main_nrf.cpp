@@ -45,10 +45,13 @@ static void onGattCmdWrite(uint16_t connHdl, BLECharacteristic* chr, uint8_t* da
 
 static void updateBTHomeAdvertising() {
   uint8_t svcData[28];
-  // 16-bit Service Data UUID 0xFCD2 (little-endian: 0xD2, 0xFC) + BTHome v2 payload
+  // 16-bit Service Data UUID 0xFCD2 (little-endian: 0xD2, 0xFC) + alternating BTHome v2 payload
   svcData[0] = 0xD2;
   svcData[1] = 0xFC;
-  size_t n = buildBTHomeV2(svcData + 2, sizeof(svcData) - 2, ++bthomePacketId, 100, mitm.cache);
+  ++bthomePacketId;
+  size_t n = (bthomePacketId & 1U) == 0
+      ? buildBTHomeTemps(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache)
+      : buildBTHomeBoiler(svcData + 2, sizeof(svcData) - 2, bthomePacketId, 100, mitm.cache);
 
   Bluefruit.Advertising.stop();
   Bluefruit.Advertising.clearData();
@@ -69,13 +72,13 @@ static void setupBle() {
 
   otCmdChar.setProperties(CHR_PROPS_WRITE | CHR_PROPS_WRITE_WO_RESP);
   otCmdChar.setPermission(SECMODE_OPEN, SECMODE_OPEN);
-  otCmdChar.setFixedLen(4);
+  otCmdChar.setMaxLen(64);
   otCmdChar.setWriteCallback(onGattCmdWrite);
   otCmdChar.begin();
 
   otStatChar.setProperties(CHR_PROPS_READ | CHR_PROPS_NOTIFY);
   otStatChar.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
-  otStatChar.setMaxLen(20);
+  otStatChar.setMaxLen(48);
   otStatChar.begin();
 
   updateBTHomeAdvertising();
@@ -100,12 +103,12 @@ void loop() {
   uint32_t now = millis();
   mitm.loop(now);
 
-  // Refresh BTHome v2 advertising & GATT status every 5 seconds
-  if (now - lastAdvMs >= 5000UL) {
+  // Refresh alternating BTHome v2 advertising & GATT status every 2.5 seconds
+  if (now - lastAdvMs >= 2500UL) {
     lastAdvMs = now;
     updateBTHomeAdvertising();
 
-    char stat[20];
+    char stat[48];
     otBuildGattStatus(stat, sizeof(stat), mitm);
     otStatChar.write(stat);
   }

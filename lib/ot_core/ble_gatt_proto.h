@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "opentherm_mitm.h"
 
 // Portable BLE GATT protocol shared between ESP32 and XIAO nRF52840.
@@ -16,33 +18,103 @@ static const uint8_t OT_GATT_SVC_UUID_LE[16]  = {0x9e,0xca,0xdc,0x24,0x0e,0xe5,0
 static const uint8_t OT_GATT_CMD_UUID_LE[16]  = {0x9e,0xca,0xdc,0x24,0x0e,0xe5,0xa9,0xe0,0x93,0xf3,0xa3,0xb5,0x02,0x00,0x40,0x6e};
 static const uint8_t OT_GATT_STAT_UUID_LE[16] = {0x9e,0xca,0xdc,0x24,0x0e,0xe5,0xa9,0xe0,0x93,0xf3,0xa3,0xb5,0x03,0x00,0x40,0x6e};
 
-// 4-byte GATT command format (identical on ESP32 and nRF52):
-//   byte 0: mode (0=fake, 1=mirror, 2=mitm, 0xFF=keep current)
-//   byte 1: chOn (0=off, 1=on)
-//   byte 2: tSet * 2 (0.5 C steps, e.g. 110 = 55.0 C)
-//   byte 3: watchdog timeout in minutes (0 = do not activate override)
+// Apply a single key=val setting (works for MITM overrides, Fake Boiler values, and mode).
+static inline bool otApplyKeyValue(OpenThermMitm& mitm,
+                                   const char* key,
+                                   const char* valStr,
+                                   uint32_t nowMs) {
+  if (!key || !valStr || !key[0] || !valStr[0]) return false;
+
+  if (strcmp(key, "mode") == 0) {
+    if (strcmp(valStr, "fake") == 0 || strcmp(valStr, "0") == 0)        mitm.setMode(MODE_FAKE_BOILER);
+    else if (strcmp(valStr, "mirror") == 0 || strcmp(valStr, "1") == 0) mitm.setMode(MODE_MIRROR);
+    else if (strcmp(valStr, "mitm") == 0 || strcmp(valStr, "2") == 0)   mitm.setMode(MODE_MITM);
+    else return false;
+    return true;
+  }
+
+  float val = (float)atof(valStr);
+  BoilerCache& c = mitm.cache;
+  RemoteCommand& r = mitm.cmd;
+
+  // MITM remote override settings
+  if      (strcmp(key, "ch")         == 0) { r.chEnable = (val != 0); c.chActive = r.chEnable; c.manualOverride = true; }
+  else if (strcmp(key, "dhw")        == 0) { r.dhwEnable = (val != 0); c.dhwActive = r.dhwEnable; c.manualOverride = true; }
+  else if (strcmp(key, "tset")       == 0) { r.tSet = val; }
+  else if (strcmp(key, "max_mod")    == 0) { r.maxMod = val; c.maxModulation = val; }
+  else if (strcmp(key, "wd")         == 0) {
+    if (val <= 0.0f) { r.active = false; }
+    else { r.active = true; r.expiresMs = nowMs + (uint32_t)(val * 60.0f) * 1000UL; }
+  }
+  else if (strcmp(key, "dhw_set")    == 0) { c.dhwSetpoint = val; r.dhwSetpoint = val; r.overrideDhwSet = true; }
+  else if (strcmp(key, "max_ch")     == 0) { c.maxChSetpoint = val; r.maxChSetpoint = val; r.overrideMaxCh = true; }
+  // Fake Boiler / diagnostics settings
+  else if (strcmp(key, "boiler_t")   == 0) { c.boilerTemp = val; c.manualOverride = true; }
+  else if (strcmp(key, "return_t")   == 0) { c.returnTemp = val; c.manualOverride = true; }
+  else if (strcmp(key, "dhw_t")      == 0) { c.dhwTemp = val; }
+  else if (strcmp(key, "out_t")      == 0) { c.outsideTemp = val; }
+  else if (strcmp(key, "mod")        == 0) { c.modulation = val; }
+  else if (strcmp(key, "bar")        == 0) { c.pressure = val; }
+  else if (strcmp(key, "flame")      == 0) { c.flameOn = (val != 0); c.manualOverride = true; }
+  else if (strcmp(key, "fault")      == 0) { c.fault = (val != 0); }
+  else if (strcmp(key, "fault_code") == 0) { c.faultCode = (uint8_t)val; c.fault = (val > 0); }
+  else if (strcmp(key, "manual")     == 0) { c.manualOverride = (val != 0); }
+  else if (strcmp(key, "scan")       == 0) { if (val != 0) mitm.startBoilerScan(); else mitm.stopBoilerScan(); }
+  else return false;
+
+  return true;
+}
+
+// Parse space- or comma-separated "key=val" pairs (e.g. "mode=mitm ch=1 tset=58.5 max_mod=80 wd=15").
+// Also supports legacy 4-byte binary format: [mode(0..2|0xFF), chOn(0/1), tSet_x2, wd_min].
 static inline bool otApplyGattCommand(OpenThermMitm& mitm,
                                       const uint8_t* data,
                                       size_t len,
                                       uint32_t nowMs) {
-  if (!data || len < 4) return false;
-  if (data[0] <= MODE_MITM) {
-    mitm.setMode((MitmMode)data[0]);
+  if (!data || len == 0) return false;
+
+  // Legacy 4-byte binary packet
+  if (len == 4 && (data[0] <= MODE_MITM || data[0] == 0xFF)) {
+    if (data[0] <= MODE_MITM) mitm.setMode((MitmMode)data[0]);
+    bool chOn      = data[1] != 0;
+    float tSet     = data[2] * 0.5f;
+    uint32_t wdSec = (uint32_t)data[3] * 60UL;
+    if (wdSec > 0) mitm.setRemoteCommand(chOn, tSet, wdSec, nowMs);
+    return true;
   }
-  bool chOn      = data[1] != 0;
-  float tSet     = data[2] * 0.5f;
-  uint32_t wdSec = (uint32_t)data[3] * 60UL;
-  if (wdSec > 0) {
-    mitm.setRemoteCommand(chOn, tSet, wdSec, nowMs);
+
+  // Generic ASCII "key=val key2=val2 ..." (works from Shelly mJS, HA, Python, nRF Connect)
+  char buf[128];
+  size_t n = len < sizeof(buf) - 1 ? len : sizeof(buf) - 1;
+  memcpy(buf, data, n);
+  buf[n] = '\0';
+
+  bool anyOk = false;
+  char* p = buf;
+  while (*p) {
+    while (*p == ' ' || *p == ',' || *p == ';' || *p == '\r' || *p == '\n') p++;
+    if (!*p) break;
+    char* tok = p;
+    while (*p && *p != ' ' && *p != ',' && *p != ';' && *p != '\r' && *p != '\n') p++;
+    if (*p) *p++ = '\0';
+
+    char* eq = strchr(tok, '=');
+    if (eq) {
+      *eq = '\0';
+      if (otApplyKeyValue(mitm, tok, eq + 1, nowMs)) anyOk = true;
+    }
   }
-  return true;
+  return anyOk;
 }
 
 static inline size_t otBuildGattStatus(char* out, size_t maxLen, const OpenThermMitm& mitm) {
-  int n = snprintf(out, maxLen, "M%d F%d %.1f/%.1f",
+  const BoilerCache& c = mitm.cache;
+  int n = snprintf(out, maxLen,
+                   "M%d C%d F%d E%u B%.1f R%.1f D%.1f T%.1f",
                    (int)mitm.mode,
-                   mitm.cache.flameOn ? 1 : 0,
-                   mitm.cache.boilerTemp,
-                   mitm.cache.returnTemp);
+                   mitm.cmd.active ? 1 : 0,
+                   c.flameOn ? 1 : 0,
+                   c.fault ? (unsigned)c.faultCode : 0U,
+                   c.boilerTemp, c.returnTemp, c.dhwTemp, c.tSet);
   return (n > 0 && (size_t)n < maxLen) ? (size_t)n : (maxLen > 0 ? maxLen - 1 : 0);
 }
