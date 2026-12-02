@@ -10,6 +10,7 @@ Usage:
                                                         -> Send any key=val settings via GATT
   python ble_tool.py beacon <mode> <ch> <tset> <max_mod> <wd_min>
                                                         -> Broadcast Shelly-compatible BLE Command Beacon (WinRT)
+  python ble_tool.py console                            -> Live Bluetooth Serial Console (NUS: logs + commands)
   python ble_tool.py ota [firmware.zip]                 -> Wireless BLE DFU OTA update for XIAO nRF52840
   python ble_tool.py cmd <mode> <ch> <tset> <wd_min>    -> Legacy 4-byte binary GATT command
 """
@@ -308,6 +309,44 @@ async def run_nrf_ble_ota(zip_path: str):
         print("[OTA] Done! Device is rebooting with the new firmware.")
 
 
+async def run_ble_console(duration_s=None, initial_cmd=None):
+    dev = await find_target()
+    buf = bytearray()
+
+    def on_notify(_sender, data: bytearray):
+        buf.extend(data)
+        while b"\n" in buf:
+            line, _, rest = buf.partition(b"\n")
+            buf[:] = rest
+            txt = line.decode("utf-8", errors="replace").strip()
+            if txt:
+                print(f"[BLE-RX] {txt}", flush=True)
+
+    async with BleakClient(dev) as client:
+        await client.start_notify(GATT_STAT_UUID, on_notify)
+        print("[BLE-CONSOLE] Connected! Type commands (e.g. mode=mirror, mode=fake, scan=1, boiler_t=55) or 'quit'.", flush=True)
+        if initial_cmd:
+            await client.write_gatt_char(GATT_CMD_UUID, initial_cmd.encode("ascii"), response=True)
+            print(f"[BLE-TX] {initial_cmd}", flush=True)
+
+        if duration_s is not None:
+            await asyncio.sleep(duration_s)
+            return
+
+        loop = asyncio.get_running_loop()
+        while True:
+            line = await loop.run_in_executor(None, sys.stdin.readline)
+            if not line:
+                break
+            cmd = line.strip()
+            if not cmd:
+                continue
+            if cmd.lower() in ("quit", "exit", "q"):
+                break
+            await client.write_gatt_char(GATT_CMD_UUID, cmd.encode("ascii"), response=True)
+            print(f"[BLE-TX] {cmd}", flush=True)
+
+
 def main():
     args = sys.argv[1:]
     try:
@@ -319,6 +358,18 @@ def main():
             asyncio.run(run_gatt_set(" ".join(args[1:])))
         elif args[0] == "beacon" and len(args) == 6:
             run_beacon_tx(args[1], args[2], args[3], args[4], args[5])
+        elif args[0] == "console":
+            dur = None
+            init_cmd = None
+            i = 1
+            while i < len(args):
+                if args[i] == "--seconds" and i + 1 < len(args):
+                    dur = float(args[i + 1]); i += 2
+                elif args[i] == "--send" and i + 1 < len(args):
+                    init_cmd = args[i + 1]; i += 2
+                else:
+                    i += 1
+            asyncio.run(run_ble_console(dur, init_cmd))
         elif args[0] == "ota":
             zp = args[1] if len(args) >= 2 else r".pio\build\xiao_nrf52840\firmware.zip"
             asyncio.run(run_nrf_ble_ota(zp))

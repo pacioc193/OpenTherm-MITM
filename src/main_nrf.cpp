@@ -76,10 +76,54 @@ static void onBleScanRx(ble_gap_evt_adv_report_t* report) {
 void handleThermostatPin() { mitm.onThermostatTxChange(); }
 void handleBoilerPin()     { mitm.onBoilerRxChange(); }
 
-// GATT write format (4 bytes): [mode(0=fake,1=mirror,2=mitm), chOn(0/1), tSet_x2, wd_min]
+static const char* dirName(uint8_t d) {
+  if (d == DIR_THERM_TO_ESP)  return "T->E";
+  if (d == DIR_ESP_TO_BOILER) return "E->B";
+  if (d == DIR_BOILER_TO_ESP) return "B->E";
+  return "E->T";
+}
+
+static void bleNotifyLine(const char* line) {
+  if (!Bluefruit.connected() || !line) return;
+  size_t len = strlen(line);
+  for (size_t off = 0; off < len; off += 20) {
+    size_t chunk = (len - off > 20) ? 20 : (len - off);
+    otStatChar.notify(line + off, (uint16_t)chunk);
+  }
+  const char nl = '\n';
+  otStatChar.notify(&nl, 1);
+}
+
+static void onBleLogFrame(const FrameLogEntry& e) {
+  if (!Bluefruit.connected()) return;
+  OpenThermFrame f = otDecode(e.raw);
+  char bLine[64];
+  snprintf(bLine, sizeof(bLine), "%s %s %03u(%s) 0x%04X %.1f %s",
+           dirName(e.dir), otMsgTypeName(f.type), f.id, otIdName(f.id),
+           f.value, otToFloat(f.value), f.parityOk ? "OK" : "BAD");
+  bleNotifyLine(bLine);
+}
+
+static void onBleScanResult(uint8_t id, uint32_t rawRep) {
+  if (!Bluefruit.connected()) return;
+  if (id == 255) { bleNotifyLine("SCAN:DONE"); return; }
+  if (rawRep == 0) return;
+  OpenThermFrame f = otDecode(rawRep);
+  char line[64];
+  snprintf(line, sizeof(line), "SCAN:%03u %s 0x%04X %s",
+           id, otMsgTypeName(f.type), f.value, f.parityOk ? "OK" : "BAD");
+  bleNotifyLine(line);
+}
+
+// GATT write format: ASCII "key=val ..." or legacy 4-byte binary
 static void onGattCmdWrite(uint16_t connHdl, BLECharacteristic* chr, uint8_t* data, uint16_t len) {
   (void)connHdl; (void)chr;
-  otApplyGattCommand(mitm, data, len, millis());
+  if (otApplyGattCommand(mitm, data, len, millis())) {
+    char stat[64];
+    snprintf(stat, sizeof(stat), "OK: ");
+    otBuildGattStatus(stat + 4, sizeof(stat) - 4, mitm);
+    bleNotifyLine(stat);
+  }
 }
 
 static void updateBTHomeAdvertising() {
@@ -140,6 +184,8 @@ void setup() {
   pinMode(PIN_THERM_RX, INPUT); // Open-drain idle
 
   mitm.mode = MODE_FAKE_BOILER; // Switch to MODE_MIRROR / MODE_MITM via GATT or code
+  mitm.onLogFrame = onBleLogFrame;
+  mitm.onScanResult = onBleScanResult;
   mitm.start();
 
   attachInterrupt(digitalPinToInterrupt(PIN_THERM_TX), handleThermostatPin, CHANGE);

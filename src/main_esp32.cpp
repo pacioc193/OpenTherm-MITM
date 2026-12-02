@@ -10,6 +10,7 @@
 #include <BLEServer.h>
 #include <BLEScan.h>
 #include <BLEAdvertising.h>
+#include <BLE2902.h>
 
 #include "pins.h"
 #include "opentherm_mitm.h"
@@ -81,6 +82,20 @@ class OtServerCallbacks : public BLEServerCallbacks {
   }
 };
 
+static void bleNotifyLine(const char* line) {
+  if (!bleConnected || !otStatChar || !line) return;
+  size_t len = strlen(line);
+  // Send in 20-byte BLE-safe chunks terminated by '\n'
+  for (size_t off = 0; off < len; off += 20) {
+    size_t chunk = (len - off > 20) ? 20 : (len - off);
+    otStatChar->setValue((uint8_t*)(line + off), chunk);
+    otStatChar->notify();
+  }
+  uint8_t nl = '\n';
+  otStatChar->setValue(&nl, 1);
+  otStatChar->notify();
+}
+
 class OtCmdCallbacks : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic* chr) override {
     std::string v = chr->getValue();
@@ -88,6 +103,10 @@ class OtCmdCallbacks : public BLECharacteristicCallbacks {
       Serial.printf("GATT:CMD mode=%d ch=%d tset=%.1f active=%d\n",
                     (int)mitm.mode, mitm.cmd.chEnable ? 1 : 0,
                     mitm.cmd.tSet, mitm.cmd.active ? 1 : 0);
+      char stat[64];
+      snprintf(stat, sizeof(stat), "OK: ");
+      otBuildGattStatus(stat + 4, sizeof(stat) - 4, mitm);
+      bleNotifyLine(stat);
     }
   }
 };
@@ -152,6 +171,7 @@ static void setupBTHome() {
   otStatChar = svc->createCharacteristic(
       OT_GATT_STAT_UUID_STR,
       BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
+  otStatChar->addDescriptor(new BLE2902());
   svc->start();
 
   bleAdv = BLEDevice::getAdvertising();
@@ -166,6 +186,7 @@ static void setupBTHome() {
 static void onSerialScanResult(uint8_t id, uint32_t rawRep) {
   if (id == 255) {
     Serial.println("SCAN:DONE");
+    bleNotifyLine("SCAN:DONE");
     return;
   }
   if (rawRep == 0) {
@@ -176,6 +197,12 @@ static void onSerialScanResult(uint8_t id, uint32_t rawRep) {
   Serial.printf("SCAN:ID=%03u TYPE=%s VAL=0x%04X RAW=0x%08lX %s\n",
                 id, otMsgTypeName(f.type), f.value, (unsigned long)rawRep,
                 f.parityOk ? "OK" : "BAD");
+  if (bleConnected) {
+    char line[64];
+    snprintf(line, sizeof(line), "SCAN:%03u %s 0x%04X %s",
+             id, otMsgTypeName(f.type), f.value, f.parityOk ? "OK" : "BAD");
+    bleNotifyLine(line);
+  }
 }
 
 void IRAM_ATTR handleThermostatPin() { mitm.onThermostatTxChange(); }
@@ -194,7 +221,7 @@ static const char* dirName(uint8_t d) {
   return "E->T";
 }
 
-// Instant Serial nerd log on every OpenTherm frame
+// Instant Serial + BLE UART log on every OpenTherm frame
 static void onSerialLogFrame(const FrameLogEntry& e) {
   OpenThermFrame f = otDecode(e.raw);
   Serial.printf("[%8lu ms] %s %-9s ID=%03u (%-9s) val=0x%04X (%.2f) raw=0x%08lX %s%s\n",
@@ -206,6 +233,13 @@ static void onSerialLogFrame(const FrameLogEntry& e) {
     (unsigned long)e.raw,
     f.parityOk ? "OK" : "BAD_PARITY",
     e.modified ? " *MOD*" : "");
+  if (bleConnected) {
+    char bLine[64];
+    snprintf(bLine, sizeof(bLine), "%s %s %03u(%s) 0x%04X %.1f %s",
+             dirName(e.dir), otMsgTypeName(f.type), f.id, otIdName(f.id),
+             f.value, otToFloat(f.value), f.parityOk ? "OK" : "BAD");
+    bleNotifyLine(bLine);
+  }
 }
 
 static void setupPins() {
