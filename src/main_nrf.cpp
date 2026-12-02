@@ -63,7 +63,20 @@ static void     writeThermostatRx(bool hi) {
   if (hi) { pinMode(PIN_THERM_RX, INPUT); }
   else    { pinMode(PIN_THERM_RX, OUTPUT); digitalWrite(PIN_THERM_RX, LOW); }
 }
-static uint32_t microsNow()                { return (uint32_t)micros(); }
+// Hardware 32.768 kHz RTC2 (free on nRF52840: SoftDevice=RTC0, FreeRTOS=RTC1)
+// Gives 30.5 us resolution at 0.1 uA and NEVER stops during FreeRTOS tickless sleep!
+// (Arduino micros() on Adafruit nRF52 falls back to 976 us RTOS ticks when DWT is off.)
+static void setupRtc2Micros() {
+  NRF_RTC2->TASKS_STOP  = 1;
+  NRF_RTC2->TASKS_CLEAR = 1;
+  NRF_RTC2->PRESCALER   = 0; // 32768 Hz -> 30.517578 us / tick
+  NRF_RTC2->TASKS_START = 1;
+}
+
+static uint32_t microsNow() {
+  // Exact conversion: counter * 1,000,000 / 32,768 == (counter * 15625) >> 9
+  return (uint32_t)(((uint64_t)NRF_RTC2->COUNTER * 15625ULL) >> 9);
+}
 static void     delayUs(uint32_t us)       { delayMicroseconds(us); }
 
 static OpenThermMitm mitm = {
@@ -95,13 +108,12 @@ static const char* dirName(uint8_t d) {
 
 static void bleNotifyLine(const char* line) {
   if (!Bluefruit.connected() || !line) return;
+  char buf[80];
   size_t len = strlen(line);
-  for (size_t off = 0; off < len; off += 20) {
-    size_t chunk = (len - off > 20) ? 20 : (len - off);
-    otStatChar.notify(line + off, (uint16_t)chunk);
-  }
-  const char nl = '\n';
-  otStatChar.notify(&nl, 1);
+  if (len > sizeof(buf) - 2) len = sizeof(buf) - 2;
+  memcpy(buf, line, len);
+  buf[len] = '\n';
+  otStatChar.notify(buf, (uint16_t)(len + 1));
 }
 
 static void onBleLogFrame(const FrameLogEntry& e) {
@@ -170,6 +182,7 @@ static void updateBTHomeAdvertising(uint32_t nowMs) {
 
 static void setupBle() {
   Bluefruit.autoConnLed(false);
+  Bluefruit.configPrphBandwidth(BANDWIDTH_MAX); // Larger MTU so full OpenTherm log lines fit in 1 notify
   Bluefruit.begin(1, 1); // 1 peripheral (BTHome/GATT/DFU) + 1 central (Shelly beacon scanner)
   sd_power_dcdc_mode_set(NRF_POWER_DCDC_ENABLE); // Enable internal DC-DC (~35-40% radio/CPU savings)
   Bluefruit.setTxPower(0);
@@ -188,7 +201,7 @@ static void setupBle() {
 
   otStatChar.setProperties(CHR_PROPS_READ | CHR_PROPS_NOTIFY);
   otStatChar.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
-  otStatChar.setMaxLen(48);
+  otStatChar.setMaxLen(80);
   otStatChar.begin();
 
   // Passive low-power scanner for Shelly BLE.advertiseOnce() command beacons (3s broadcast)
@@ -214,15 +227,16 @@ void setup() {
   pinMode(PIN_BOILER_RX, INPUT_PULLUP);
   pinMode(PIN_THERM_RX, INPUT); // Open-drain idle
 
-  mitm.mode = MODE_FAKE_BOILER; // Switch to MODE_MIRROR / MODE_MITM via GATT or code
+  mitm.mode = MODE_MITM; // Transparent passthrough to real boiler until Shelly/GATT override (switchable to fake/mirror)
   mitm.onLogFrame = onBleLogFrame;
   mitm.onScanResult = onBleScanResult;
   mitm.start();
 
+  setupBle();
+  setupRtc2Micros(); // Start after Bluefruit.begin() so 32.768 kHz LFCLK is already running
+
   attachInterrupt(digitalPinToInterrupt(PIN_THERM_TX), handleThermostatPin, CHANGE);
   attachInterrupt(digitalPinToInterrupt(PIN_BOILER_RX), handleBoilerPin, CHANGE);
-
-  setupBle();
 }
 
 void loop() {
