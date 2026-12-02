@@ -159,7 +159,22 @@ static uint8_t getCachedBatteryPct(uint32_t nowMs) {
   return cachedBatPct;
 }
 
+// 15-second hardware Watchdog (runs on 32.768 kHz LFCLK, ~0.1 uA) for 24/7 wall-thermostat reliability
+static void setupWatchdog15s() {
+  NRF_WDT->CONFIG      = (WDT_CONFIG_SLEEP_Run << WDT_CONFIG_SLEEP_Pos) |
+                         (WDT_CONFIG_HALT_Pause << WDT_CONFIG_HALT_Pos);
+  NRF_WDT->CRV         = 15UL * 32768UL; // 15 seconds
+  NRF_WDT->RREN        = WDT_RREN_RR0_Enabled << WDT_RREN_RR0_Pos;
+  NRF_WDT->TASKS_START = 1;
+}
+
+static inline void feedWatchdog() {
+  NRF_WDT->RR[0] = WDT_RR_RR_Reload;
+}
+
 static void updateBTHomeAdvertising(uint32_t nowMs) {
+  if (Bluefruit.connected()) return; // Never mutate advertising while peripheral slot is connected
+
   uint8_t svcData[28];
   // 16-bit Service Data UUID 0xFCD2 (little-endian: 0xD2, 0xFC) + alternating BTHome v2 payload
   svcData[0] = 0xD2;
@@ -170,7 +185,10 @@ static void updateBTHomeAdvertising(uint32_t nowMs) {
       ? buildBTHomeTemps(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache)
       : buildBTHomeBoiler(svcData + 2, sizeof(svcData) - 2, bthomePacketId, getCachedBatteryPct(nowMs), mitm.cache);
 
-  Bluefruit.Advertising.stop();
+  if (Bluefruit.Advertising.isRunning()) {
+    Bluefruit.Advertising.stop();
+    delay(15); // Let SoftDevice finish any active radio event before modifying _data[]
+  }
   Bluefruit.Advertising.clearData();
   Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
   Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, svcData, 2 + n);
@@ -242,19 +260,24 @@ void setup() {
 
   setupBle();
   setupRtc2Micros(); // Start after Bluefruit.begin() so 32.768 kHz LFCLK is already running
+  setupWatchdog15s();
 
   attachInterrupt(digitalPinToInterrupt(PIN_THERM_TX), handleThermostatPin, CHANGE);
   attachInterrupt(digitalPinToInterrupt(PIN_BOILER_RX), handleBoilerPin, CHANGE);
 }
 
 void loop() {
+  feedWatchdog();
+
   uint32_t now = millis();
   mitm.loop(now);
 
-  // Refresh alternating BTHome v2 advertising & GATT status every 4 seconds
-  if (now - lastAdvMs >= 4000UL) {
+  // Refresh alternating BTHome v2 advertising & GATT status every 6 seconds
+  if (now - lastAdvMs >= 6000UL) {
     lastAdvMs = now;
-    updateBTHomeAdvertising(now);
+    if (!Bluefruit.connected()) {
+      updateBTHomeAdvertising(now);
+    }
 
     char stat[48];
     otBuildGattStatus(stat, sizeof(stat), mitm);

@@ -120,9 +120,9 @@ async def find_target():
 
     def matches(device, adv):
         name = (device.name or adv.local_name or "")
-        return name == TARGET_NAME
+        return name in (TARGET_NAME, "OT")
 
-    dev = await BleakScanner.find_device_by_filter(matches, timeout=8.0)
+    dev = await BleakScanner.find_device_by_filter(matches, timeout=15.0)
     if not dev:
         print(f"[BLE] Device '{TARGET_NAME}' not found. Make sure it is powered on and advertising.")
         sys.exit(1)
