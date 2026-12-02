@@ -165,7 +165,8 @@ static void updateBTHomeAdvertising(uint32_t nowMs) {
   svcData[0] = 0xD2;
   svcData[1] = 0xFC;
   ++bthomePacketId;
-  size_t n = (bthomePacketId & 1U) == 0
+  bool isTemps = (bthomePacketId & 1U) == 0;
+  size_t n = isTemps
       ? buildBTHomeTemps(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache)
       : buildBTHomeBoiler(svcData + 2, sizeof(svcData) - 2, bthomePacketId, getCachedBatteryPct(nowMs), mitm.cache);
 
@@ -173,6 +174,13 @@ static void updateBTHomeAdvertising(uint32_t nowMs) {
   Bluefruit.Advertising.clearData();
   Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
   Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, svcData, 2 + n);
+  // Workaround for Adafruit BLEAdvertising::_start() static gap_adv.adv_data.len bug:
+  // BOILER is 29 bytes total (3 flags + 26 svcData); TEMPS is 25 bytes (3 flags + 22 svcData).
+  // Adding a 4-byte Short Local Name ("OT") makes TEMPS also exactly 29 bytes!
+  if (isTemps) {
+    const uint8_t shortName[2] = {'O', 'T'};
+    Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SHORT_LOCAL_NAME, shortName, 2);
+  }
   Bluefruit.ScanResponse.clearData();
   Bluefruit.ScanResponse.addName();
   Bluefruit.Advertising.restartOnDisconnect(true);
