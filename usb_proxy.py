@@ -6,8 +6,10 @@ Usage:    python usb_proxy.py [COM_PORT] [HTTP_PORT]
 Open:     http://localhost:8080
 """
 
+import asyncio
 import collections
 import json
+import queue
 import re
 import sys
 import threading
@@ -19,8 +21,7 @@ try:
     import serial
     import serial.tools.list_ports
 except ImportError:
-    print("Missing pyserial. Install it with:  pip install pyserial")
-    sys.exit(1)
+    serial = None
 
 HTML_PAGE = r"""<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -531,6 +532,120 @@ FRAME_RE = re.compile(
 SCAN_RE = re.compile(
     r"^SCAN:ID=(\d+)\s+TYPE=(\S+)\s+VAL=(0x[0-9A-Fa-f]+)\s+RAW=(0x[0-9A-Fa-f]+)\s+(\S+)$"
 )
+BLE_FRAME_RE = re.compile(
+    r"^(T->E|E->T|E->B|B->E)\s+(\S+)\s+(\d+)\(([^)]*)\)\s+(0x[0-9A-Fa-f]+)\s+([-0-9.]+)\s+(OK|BAD)$"
+)
+BLE_SCAN_RE = re.compile(
+    r"^SCAN:(\d+)\s+(\S+)\s+(0x[0-9A-Fa-f]+)\s+(OK|BAD)$"
+)
+MSG_TYPE_NUM = {"READ": 0, "WRITE": 1, "INV_DATA": 2, "READ_ACK": 4, "WRITE_ACK": 5, "DATA_INV": 6, "UNK_ID": 7}
+
+ble_mode = False
+ble_tx_q = queue.Queue()
+ble_start_ts = time.time()
+
+
+def build_ot_raw_hex(mtype: str, did: int, u16: int) -> str:
+    t = MSG_TYPE_NUM.get(mtype, 0)
+    f = ((t & 7) << 28) | ((did & 0xFF) << 16) | (u16 & 0xFFFF)
+    v = f
+    v ^= v >> 16; v ^= v >> 8; v ^= v >> 4; v ^= v >> 2; v ^= v >> 1
+    if v & 1:
+        f |= (1 << 31)
+    return f"0x{f:08X}"
+
+
+def handle_ble_line(line: str):
+    global live_seq
+    if line == "SCAN:DONE":
+        with state_lock:
+            scan_state["running"] = False
+        print(f"[BLE] {line}", flush=True)
+        return
+
+    sm = BLE_SCAN_RE.match(line)
+    if sm:
+        sid = int(sm.group(1))
+        mtype = sm.group(2)
+        val_hex = sm.group(3)
+        par = sm.group(4)
+        raw_hex = build_ot_raw_hex(mtype, sid, int(val_hex, 16))
+        with state_lock:
+            scan_state["progress"] = sid + 1
+            scan_state["results"].append({"id": sid, "type": mtype, "val": val_hex, "raw": raw_hex, "par": par})
+        print(f"[BLE] {line}", flush=True)
+        return
+
+    bm = BLE_FRAME_RE.match(line)
+    if bm:
+        ms = int((time.time() - ble_start_ts) * 1000)
+        direction, mtype, did_s, name, val_hex, f88_s, ok_s = bm.groups()
+        did = int(did_s)
+        u16 = int(val_hex, 16)
+        raw_hex = build_ot_raw_hex(mtype, did, u16)
+        fake_line = f"[{ms:8d} ms] {direction} {mtype:<9s} ID={did:03d} ({name:<9s}) val={val_hex} ({f88_s}) raw={raw_hex} {'OK' if ok_s == 'OK' else 'BAD_PARITY'}"
+        m = FRAME_RE.match(fake_line)
+        if m:
+            update_live_from_frame(m)
+        print(f"[BLE] {line}", flush=True)
+        return
+
+    print(f"[BLE] {line}", flush=True)
+
+
+def ble_worker_thread():
+    try:
+        from bleak import BleakClient, BleakScanner
+    except ImportError:
+        print("Missing bleak. Install it with:  pip install bleak")
+        sys.exit(1)
+
+    BTHOME_UUID = "0000fcd2-0000-1000-8000-00805f9b34fb"
+    GATT_CMD_UUID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    GATT_STAT_UUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+
+    async def loop_ble():
+        while True:
+            try:
+                print("[BLE] Scanning for 'OT-MITM' (or BTHome 0xFCD2)...", flush=True)
+                def matches(device, adv):
+                    name = (device.name or adv.local_name or "")
+                    return name == "OT-MITM" or BTHOME_UUID in (adv.service_data or {})
+
+                dev = await BleakScanner.find_device_by_filter(matches, timeout=8.0)
+                if not dev:
+                    await asyncio.sleep(1.0)
+                    continue
+                print(f"[BLE] Connected to {dev.name or 'OT-MITM'} ({dev.address})", flush=True)
+                with state_lock:
+                    live_state["bthome_mac"] = dev.address
+                    live_state["version"] = "BLE-NUS"
+
+                buf = bytearray()
+                def on_notify(_sender, data: bytearray):
+                    buf.extend(data)
+                    while b"\n" in buf:
+                        raw_l, _, rest = buf.partition(b"\n")
+                        buf[:] = rest
+                        txt = raw_l.decode("utf-8", errors="replace").strip()
+                        if txt:
+                            handle_ble_line(txt)
+
+                async with BleakClient(dev) as client:
+                    await client.start_notify(GATT_STAT_UUID, on_notify)
+                    while client.is_connected:
+                        try:
+                            cmd = ble_tx_q.get_nowait()
+                            await client.write_gatt_char(GATT_CMD_UUID, cmd.encode("ascii"), response=True)
+                            print(f"[BLE-TX] {cmd}", flush=True)
+                        except queue.Empty:
+                            await asyncio.sleep(0.05)
+                print("[BLE] Disconnected, reconnecting...", flush=True)
+            except Exception as exc:
+                print(f"[BLE] Error: {exc}", flush=True)
+                await asyncio.sleep(2.0)
+
+    asyncio.run(loop_ble())
 
 
 def pick_port():
@@ -686,6 +801,24 @@ def reader_thread():
 
 
 def send_cmd(cmd):
+    if ble_mode:
+        # Translate USB serial commands to portable BLE GATT key=val commands
+        if cmd.startswith("MODE "):
+            ble_tx_q.put("mode=" + cmd[5:].strip())
+        elif cmd.startswith("SET "):
+            parts = cmd[4:].strip().split()
+            if len(parts) == 2:
+                ble_tx_q.put(f"{parts[0]}={parts[1]}")
+        elif cmd == "SCAN":
+            ble_tx_q.put("scan=1")
+        elif cmd == "SCAN_STOP":
+            ble_tx_q.put("scan=0")
+        elif cmd.startswith("OT "):
+            parts = cmd[3:].strip().split()
+            if len(parts) >= 2:
+                wd_m = max(1, int(parts[2]) // 60) if len(parts) >= 3 else 5
+                ble_tx_q.put(f"ch={parts[0]} tset={parts[1]} wd={wd_m}")
+        return
     with ser_lock:
         ser.write((cmd + "\n").encode("ascii"))
         ser.flush()
@@ -800,9 +933,20 @@ def sync_thread():
 
 
 def main():
-    global ser
-    port = pick_port()
+    global ser, ble_mode
+    arg1 = sys.argv[1].lower() if len(sys.argv) >= 2 else ""
     http_port = int(sys.argv[2]) if len(sys.argv) >= 3 else 8080
+    if arg1 in ("ble", "--ble"):
+        ble_mode = True
+        threading.Thread(target=ble_worker_thread, daemon=True).start()
+        print(f"[HTTP] OpenTherm-MITM BLE Proxy ready at http://localhost:{http_port}")
+        ThreadingHTTPServer(("127.0.0.1", http_port), ProxyHandler).serve_forever()
+        return
+
+    if serial is None:
+        print("Missing pyserial. Install it with:  pip install pyserial")
+        sys.exit(1)
+    port = pick_port()
     print(f"[USB] Opening {port} @ 921600...")
     ser = serial.Serial(port, 921600, timeout=0.2)
     threading.Thread(target=reader_thread, daemon=True).start()
