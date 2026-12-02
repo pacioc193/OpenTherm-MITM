@@ -99,6 +99,25 @@ struct OpenThermMitm {
 
   // Optional callback fired on every logged frame (e.g. Serial debug print)
   void (*onLogFrame)(const FrameLogEntry& e) = nullptr;
+  // Optional callback fired for each boiler ID scanned (rawRep == 0 means timeout / no reply)
+  void (*onScanResult)(uint8_t id, uint32_t rawRep) = nullptr;
+
+  bool     scanActive   = false;
+  bool     scanWaiting  = false;
+  uint8_t  scanNextId   = 0;
+  uint32_t scanSentMs   = 0;
+
+  void startBoilerScan() {
+    scanActive  = true;
+    scanWaiting = false;
+    scanNextId  = 0;
+    scanSentMs  = 0;
+  }
+
+  void stopBoilerScan() {
+    scanActive  = false;
+    scanWaiting = false;
+  }
 
   volatile uint32_t thermostatEdges = 0;
   volatile uint32_t boilerEdges     = 0;
@@ -343,10 +362,39 @@ struct OpenThermMitm {
       OpenThermFrame rep = otDecode(rawRep);
       updateCacheFromBoiler(rep);
 
-      if (mode == MODE_MITM && rep.parityOk) {
+      if (scanActive && scanWaiting) {
+        if (onScanResult) onScanResult(scanNextId, rawRep);
+        scanNextId++;
+        scanWaiting = false;
+        if (scanNextId > 127) {
+          scanActive = false;
+          if (onScanResult) onScanResult(255, 0);
+        }
+      } else if (mode == MODE_MITM && rep.parityOk) {
         recordFrame(DIR_ESP_TO_THERM, rawRep, nowMs);
         otSendManchester(rawRep, thermRxIdleHigh, boilerRxInvert,
                          pins.writeThermostatRx, pins.delayUs);
+      }
+    }
+
+    if (scanActive) {
+      if (scanWaiting) {
+        if (nowMs - scanSentMs >= 160UL) {
+          if (onScanResult) onScanResult(scanNextId, 0);
+          scanNextId++;
+          scanWaiting = false;
+          if (scanNextId > 127) {
+            scanActive = false;
+            if (onScanResult) onScanResult(255, 0);
+          }
+        }
+      } else if (scanNextId <= 127 && (scanSentMs == 0 || nowMs - scanSentMs >= 180UL)) {
+        uint32_t probe = otEncode(OT_MSG_READ_DATA, scanNextId, 0x0000);
+        boilerRx.reset();
+        otSendManchester(probe, boilerTxIdleHi, thermTxInvert,
+                         pins.writeBoilerTx, pins.delayUs);
+        scanWaiting = true;
+        scanSentMs  = nowMs;
       }
     }
   }

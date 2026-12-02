@@ -42,6 +42,7 @@ static inline size_t buildBTHomeV2(uint8_t* out,
   putTemp(c.boilerTemp);
   putTemp(c.returnTemp);
   putTemp(c.dhwTemp);
+  putTemp(c.roomTemp);
 
   // 0x0F: flame active (boolean)
   out[i++] = 0x0F;

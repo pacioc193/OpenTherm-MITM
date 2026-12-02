@@ -114,6 +114,34 @@ tr.stale{opacity:0.55}
   </div>
 </div>
 
+<!-- PANNELLO COLLASSABILE: BTHOME V2 BLE BEACON -->
+<details class="panel" open>
+  <summary>BTHome v2 BLE Beacon (UUID 0xFCD2 &mdash; per Shelly BLU Gateway / Home Assistant / nRF)</summary>
+  <div class="bar" style="margin-bottom:4px">
+    <span class="pill pill-on">BLE ATTIVO</span>
+    <span>Nome: <code>OT-MITM</code></span>
+    <span>MAC: <code id="btMac">--</code></span>
+    <span>Packet ID: <code id="btPkt">0</code></span>
+  </div>
+  <div class="muted">Service Data Hex (<code>0xFCD2</code>): <code id="btHex" style="color:#79c0ff">--</code></div>
+  <div class="muted" style="margin-top:4px">Campi trasmessi ogni 5s: <b>BoilerT</b>, <b>ReturnT</b>, <b>DhwT</b>, <b>RoomT</b> (<code>0x02</code>, 0.01&deg;C), <b>Fiamma</b> (<code>0x0F</code>), <b>Batteria</b> (<code>0x01</code>).</div>
+</details>
+
+<!-- PANNELLO COLLASSABILE: SCANNER ID CALDAIA (0..127) -->
+<details class="panel" id="scanPanel">
+  <summary>Scanner ID Caldaia (0&ndash;127 su GPIO 19/22 &mdash; per scoprire gli ID della Immergas)</summary>
+  <div class="bar" style="margin-bottom:8px">
+    <button class="act" onclick="startScan()">Avvia Scan (0..127)</button>
+    <button onclick="stopScan()">Stop</button>
+    <label class="muted"><input type="checkbox" id="showUnk" onchange="renderScan()"> Mostra anche UNK_ID / NO_REPLY</label>
+    <span class="muted" id="scanStatus">Pronto (collega OT TX=GPIO19 e OT RX=GPIO22 alla caldaia)</span>
+  </div>
+  <table>
+    <thead><tr><th>ID</th><th>Nome</th><th>Risposta</th><th>Raw (32b)</th><th>Val</th><th>Decodifica</th><th>Par</th></tr></thead>
+    <tbody id="scanBody"></tbody>
+  </table>
+</details>
+
 <!-- PANNELLO COLLASSABILE: PERSISTENZA PACCHETTI STILE CAN-BUS -->
 <details class="panel" id="canPanel">
   <summary>Persistenza Pacchetti &mdash; Monitor stile CAN-bus (<span id="canCount">0</span> ID attivi &mdash; clicca per espandere)</summary>
@@ -326,7 +354,20 @@ function selectCan(key){
 }
 
 async function setMode(m){await fetch('/mode?set='+m,{method:'POST'});}
+async function startScan(){await fetch('/scan?act=start',{method:'POST'});}
+async function stopScan(){await fetch('/scan?act=stop',{method:'POST'});}
 function dc(d){return d=='T->E'?'d0':d=='E->B'?'d1':d=='B->E'?'d2':'d3';}
+
+let lastScan=[];
+function renderScan(){
+  const showAll=document.getElementById('showUnk').checked;
+  const rows=lastScan.filter(x=>showAll || (x.type!=='NO_REPLY' && x.type!=='UNK_ID'));
+  document.getElementById('scanBody').innerHTML=rows.map(x=>{
+    const cls=x.type==='READ_ACK'?'d2':x.type==='DATA_INV'?'d0':x.type==='UNK_ID'?'muted':'muted';
+    const dec=x.type==='NO_REPLY'?'Nessuna risposta':x.type==='UNK_ID'?'ID non supportato dalla caldaia':decodeValue(x.id,parseHex16(x.val),true);
+    return '<tr class="'+cls+'"><td><b>'+String(x.id).padStart(3,'0')+'</b></td><td>'+(ID_DESC[x.id]?esc(x.name||''):'Custom')+'</td><td>'+esc(x.type)+'</td><td>'+esc(x.raw)+'</td><td>'+esc(x.val)+'</td><td class="exp">'+dec+'</td><td>'+esc(x.par)+'</td></tr>';
+  }).join('');
+}
 
 async function refresh(){
   if(paused||busy) return;
@@ -337,6 +378,19 @@ async function refresh(){
     ['fake','mirror','mitm'].forEach(m=>document.getElementById('b'+m).className=(j.mode===m?'act':''));
     document.getElementById('hdrInfo').textContent=
       'Mode: '+j.mode+' | Up: '+j.uptime_s+'s | Frames T:'+j.therm_frames+' B:'+j.boil_frames+' | Edges T:'+j.therm_edges;
+
+    // BTHome v2 beacon info
+    document.getElementById('btMac').textContent=j.bthome_mac||'--';
+    document.getElementById('btPkt').textContent=j.bthome_pkt||0;
+    document.getElementById('btHex').textContent=j.bthome_hex||'--';
+
+    // Boiler ID scanner state
+    if(j.scan){
+      lastScan=j.scan.results||[];
+      const st=j.scan.running ? ('Scansione in corso: '+j.scan.progress+'/128...') : ('Completata ('+lastScan.filter(x=>x.type==='READ_ACK').length+' ID READ_ACK)');
+      if(j.scan.running || lastScan.length) document.getElementById('scanStatus').textContent=st;
+      if(document.getElementById('scanPanel').open) renderScan();
+    }
 
     // Update toggle buttons
     const bm=document.getElementById('bManual');
@@ -465,10 +519,17 @@ live_state = {
     "boil_frames": 0,
     "therm_edges": 0,
     "boil_edges": 0,
+    "bthome_pkt": 0,
+    "bthome_mac": "--",
+    "bthome_hex": "--",
 }
+scan_state = {"running": False, "progress": 0, "results": []}
 
 FRAME_RE = re.compile(
     r"^\[\s*(\d+)\s*ms\]\s+(T->E|E->T|E->B|B->E)\s+(\S+)\s+ID=(\d+)\s+\(([^)]*)\)\s+val=(0x[0-9A-Fa-f]+)\s+\(([-0-9.]+)\)\s+raw=(0x[0-9A-Fa-f]+)\s+(OK|BAD_PARITY)(.*)$"
+)
+SCAN_RE = re.compile(
+    r"^SCAN:ID=(\d+)\s+TYPE=(\S+)\s+VAL=(0x[0-9A-Fa-f]+)\s+RAW=(0x[0-9A-Fa-f]+)\s+(\S+)$"
 )
 
 
@@ -584,11 +645,36 @@ def reader_thread():
                                 "ch", "dhw", "flame", "fault", "fault_code", "manual",
                                 "boiler_t", "return_t", "dhw_t", "out_t",
                                 "dhw_set", "max_ch", "mod", "bar",
+                                "bthome_pkt", "bthome_mac", "bthome_hex",
                             ):
                                 if k in j:
                                     live_state[k] = j[k]
                     except ValueError:
                         pass
+                elif line == "SCAN:START":
+                    with state_lock:
+                        scan_state["running"] = True
+                        scan_state["progress"] = 0
+                        scan_state["results"] = []
+                    print(line, flush=True)
+                elif line == "SCAN:DONE":
+                    with state_lock:
+                        scan_state["running"] = False
+                    print(line, flush=True)
+                elif line.startswith("SCAN:ID="):
+                    sm = SCAN_RE.match(line)
+                    if sm:
+                        with state_lock:
+                            sid = int(sm.group(1))
+                            scan_state["progress"] = sid + 1
+                            scan_state["results"].append({
+                                "id": sid,
+                                "type": sm.group(2),
+                                "val": sm.group(3),
+                                "raw": sm.group(4),
+                                "par": sm.group(5),
+                            })
+                    print(line, flush=True)
                 else:
                     m = FRAME_RE.match(line)
                     if m:
@@ -632,6 +718,11 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 snap = dict(live_state)
                 snap["ids"] = []
                 snap["log"] = list(live_log)
+                snap["scan"] = {
+                    "running": scan_state["running"],
+                    "progress": scan_state["progress"],
+                    "results": list(scan_state["results"]),
+                }
             self.send_reply(200, "application/json", json.dumps(snap))
         elif parsed.path == "/ot":
             q = parse_qs(parsed.query)
@@ -679,6 +770,17 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     live_state[k] = round(val, 2)
                     if k in ("boiler_t", "return_t"):
                         live_state["manual"] = True
+            self.send_reply(200, "application/json", '{"ok":true}')
+        elif parsed.path == "/scan":
+            act = parse_qs(parsed.query).get("act", ["start"])[0]
+            if act == "stop":
+                send_cmd("SCAN_STOP")
+            else:
+                with state_lock:
+                    scan_state["running"] = True
+                    scan_state["progress"] = 0
+                    scan_state["results"] = []
+                send_cmd("SCAN")
             self.send_reply(200, "application/json", '{"ok":true}')
         elif parsed.path == "/reboot":
             send_cmd("REBOOT")

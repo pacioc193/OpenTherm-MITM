@@ -6,9 +6,14 @@
 #include <Update.h>
 #include <ESPmDNS.h>
 #include <esp_ota_ops.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLEAdvertising.h>
 
 #include "pins.h"
 #include "opentherm_mitm.h"
+#include "bthome_v2.h"
+#include "ble_gatt_proto.h"
 #include "secrets.h" // Copy include/secrets.h.example to include/secrets.h
 
 #ifndef BOARD_NAME
@@ -32,6 +37,113 @@ static OpenThermMitm mitm = {
 static WebServer server(80);
 static bool otaSuccess = false;
 static String serialLine;
+
+// BTHome v2 BLE Advertising + portable GATT server state
+static BLEServer*         bleServer  = nullptr;
+static BLECharacteristic* otStatChar = nullptr;
+static BLEAdvertising*    bleAdv     = nullptr;
+static bool     bleConnected   = false;
+static uint8_t  bthomePacketId = 0;
+static uint32_t lastBthomeMs   = 0;
+static char     bthomeMac[20]  = "--";
+static char     bthomeHex[64]  = "";
+
+class OtServerCallbacks : public BLEServerCallbacks {
+  void onConnect(BLEServer* s) override { (void)s; bleConnected = true; }
+  void onDisconnect(BLEServer* s) override {
+    bleConnected = false;
+    s->getAdvertising()->start();
+  }
+};
+
+class OtCmdCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic* chr) override {
+    std::string v = chr->getValue();
+    if (otApplyGattCommand(mitm, (const uint8_t*)v.data(), v.size(), millis())) {
+      Serial.printf("GATT:CMD mode=%d ch=%d tset=%.1f active=%d\n",
+                    (int)mitm.mode, mitm.cmd.chEnable ? 1 : 0,
+                    mitm.cmd.tSet, mitm.cmd.active ? 1 : 0);
+    }
+  }
+};
+
+static void updateBTHomeAdvertising() {
+  if (!bleAdv) return;
+  uint8_t payload[24];
+  size_t n = buildBTHomeV2(payload, sizeof(payload), ++bthomePacketId, 100, mitm.cache);
+  if (n == 0) return;
+
+  // Format hex string (UUID 0xFCD2 little-endian + payload) for UI diagnostics
+  snprintf(bthomeHex, sizeof(bthomeHex), "D2FC");
+  size_t pos = 4;
+  for (size_t i = 0; i < n && pos + 2 < sizeof(bthomeHex); i++) {
+    snprintf(bthomeHex + pos, sizeof(bthomeHex) - pos, "%02X", payload[i]);
+    pos += 2;
+  }
+
+  // Update GATT status characteristic too
+  if (otStatChar) {
+    char stat[24];
+    size_t slen = otBuildGattStatus(stat, sizeof(stat), mitm);
+    otStatChar->setValue((uint8_t*)stat, slen);
+    if (bleConnected) otStatChar->notify();
+  }
+
+  if (bleConnected) return; // Keep active GATT connection undisturbed
+
+  BLEAdvertisementData advData;
+  advData.setFlags(0x06); // LE General Discoverable + BR/EDR Not Supported
+  std::string svcStr((const char*)payload, n);
+  advData.setServiceData(BLEUUID((uint16_t)0xFCD2), svcStr);
+
+  BLEAdvertisementData scanResp;
+  scanResp.setName("OT-MITM");
+
+  bleAdv->stop();
+  bleAdv->setAdvertisementData(advData);
+  bleAdv->setScanResponseData(scanResp);
+  bleAdv->setMinInterval(0x0320); // 500 ms
+  bleAdv->setMaxInterval(0x0640); // 1000 ms
+  bleAdv->start();
+}
+
+static void setupBTHome() {
+  BLEDevice::init("OT-MITM");
+  strncpy(bthomeMac, BLEDevice::getAddress().toString().c_str(), sizeof(bthomeMac) - 1);
+  bthomeMac[sizeof(bthomeMac) - 1] = '\0';
+
+  bleServer = BLEDevice::createServer();
+  bleServer->setCallbacks(new OtServerCallbacks());
+
+  BLEService* svc = bleServer->createService(OT_GATT_SVC_UUID_STR);
+  BLECharacteristic* cmdChr = svc->createCharacteristic(
+      OT_GATT_CMD_UUID_STR,
+      BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
+  cmdChr->setCallbacks(new OtCmdCallbacks());
+
+  otStatChar = svc->createCharacteristic(
+      OT_GATT_STAT_UUID_STR,
+      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
+  svc->start();
+
+  bleAdv = BLEDevice::getAdvertising();
+  updateBTHomeAdvertising();
+}
+
+static void onSerialScanResult(uint8_t id, uint32_t rawRep) {
+  if (id == 255) {
+    Serial.println("SCAN:DONE");
+    return;
+  }
+  if (rawRep == 0) {
+    Serial.printf("SCAN:ID=%03u TYPE=NO_REPLY VAL=0x0000 RAW=0x00000000 NO\n", id);
+    return;
+  }
+  OpenThermFrame f = otDecode(rawRep);
+  Serial.printf("SCAN:ID=%03u TYPE=%s VAL=0x%04X RAW=0x%08lX %s\n",
+                id, otMsgTypeName(f.type), f.value, (unsigned long)rawRep,
+                f.parityOk ? "OK" : "BAD");
+}
 
 void IRAM_ATTR handleThermostatPin() { mitm.onThermostatTxChange(); }
 void IRAM_ATTR handleBoilerPin()     { mitm.onBoilerRxChange(); }
@@ -71,6 +183,7 @@ static void setupPins() {
 
   mitm.mode = MODE_FAKE_BOILER; // Step 1 default: bench emulator
   mitm.onLogFrame = onSerialLogFrame;
+  mitm.onScanResult = onSerialScanResult;
   mitm.start();
 
   attachInterrupt(digitalPinToInterrupt(PIN_THERM_TX), handleThermostatPin, CHANGE);
@@ -83,13 +196,14 @@ static String buildDebugJson() {
   String out;
   out.reserve(4096);
 
-  char hdr[560];
+  char hdr[700];
   snprintf(hdr, sizeof(hdr),
     "{\"version\":\"%s\",\"mode\":\"%s\",\"uptime_s\":%lu,\"rssi\":%d,"
     "\"ch\":%s,\"dhw\":%s,\"flame\":%s,\"fault\":%s,\"fault_code\":%u,\"manual\":%s,"
     "\"tset\":%.1f,\"boiler_t\":%.1f,\"return_t\":%.1f,"
     "\"dhw_t\":%.1f,\"out_t\":%.1f,\"dhw_set\":%.1f,\"max_ch\":%.1f,"
     "\"room_t\":%.2f,\"room_set\":%.2f,\"mod\":%.0f,\"bar\":%.2f,"
+    "\"bthome_pkt\":%u,\"bthome_mac\":\"%s\",\"bthome_hex\":\"%s\","
     "\"therm_frames\":%lu,\"boil_frames\":%lu,\"therm_edges\":%lu,\"boil_edges\":%lu,\"ids\":[",
     FW_VERSION, modeName(mitm.mode), (unsigned long)(nowMs / 1000UL),
     WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0,
@@ -98,6 +212,7 @@ static String buildDebugJson() {
     c.tSet, c.boilerTemp, c.returnTemp,
     c.dhwTemp, c.outsideTemp, c.dhwSetpoint, c.maxChSetpoint,
     c.roomTemp, c.roomSetpoint, c.modulation, c.pressure,
+    (unsigned)bthomePacketId, bthomeMac, bthomeHex,
     (unsigned long)mitm.thermRx.frameCount, (unsigned long)mitm.boilerRx.frameCount,
     (unsigned long)mitm.thermostatEdges, (unsigned long)mitm.boilerEdges);
   out += hdr;
@@ -184,6 +299,12 @@ static void handleSerialCommand(String cmd) {
       else if (strcmp(key, "manual")     == 0) { c.manualOverride = (val != 0); }
       Serial.println("OK:set");
     }
+  } else if (cmd == "SCAN") {
+    mitm.startBoilerScan();
+    Serial.println("SCAN:START");
+  } else if (cmd == "SCAN_STOP") {
+    mitm.stopBoilerScan();
+    Serial.println("SCAN:DONE");
   } else if (cmd == "REBOOT") {
     Serial.println("OK:reboot");
     delay(100);
@@ -425,6 +546,7 @@ void setup() {
   esp_ota_mark_app_valid_cancel_rollback();
 
   setupPins();
+  setupBTHome();
   connectWiFi();
 
   server.on("/", HTTP_GET, onHomePage);
@@ -439,7 +561,12 @@ void setup() {
 }
 
 void loop() {
+  uint32_t now = millis();
   pollSerial();
-  mitm.loop(millis());
+  mitm.loop(now);
+  if (now - lastBthomeMs >= 5000UL) {
+    lastBthomeMs = now;
+    updateBTHomeAdvertising();
+  }
   server.handleClient();
 }

@@ -4,20 +4,16 @@
 #include "pins.h"
 #include "opentherm_mitm.h"
 #include "bthome_v2.h"
+#include "ble_gatt_proto.h"
 
 // Seeed Studio XIAO nRF52840 entry point (Steps 2, 5, 6):
 // - Reuses 100% of lib/ot_core (Fake Boiler / Mirror / MITM)
 // - Step 5: BTHome v2 BLE advertising (UUID 0xFCD2) for Shelly BLU Gateway Gen3
 // - Step 6: Custom BLE GATT service for remote commands (ch, tset, mode, watchdog)
 
-// Custom 128-bit UUIDs for GATT control (Step 6)
-static const uint8_t OT_SVC_UUID[16]  = {0x9e,0xca,0xdc,0x24,0x0e,0xe5,0xa9,0xe0,0x93,0xf3,0xa3,0xb5,0x01,0x00,0x40,0x6e};
-static const uint8_t OT_CMD_UUID[16]  = {0x9e,0xca,0xdc,0x24,0x0e,0xe5,0xa9,0xe0,0x93,0xf3,0xa3,0xb5,0x02,0x00,0x40,0x6e};
-static const uint8_t OT_STAT_UUID[16] = {0x9e,0xca,0xdc,0x24,0x0e,0xe5,0xa9,0xe0,0x93,0xf3,0xa3,0xb5,0x03,0x00,0x40,0x6e};
-
-static BLEService        otService(OT_SVC_UUID);
-static BLECharacteristic otCmdChar(OT_CMD_UUID);
-static BLECharacteristic otStatChar(OT_STAT_UUID);
+static BLEService        otService(OT_GATT_SVC_UUID_LE);
+static BLECharacteristic otCmdChar(OT_GATT_CMD_UUID_LE);
+static BLECharacteristic otStatChar(OT_GATT_STAT_UUID_LE);
 
 // nRF52840 pin callbacks (only these 6 lines differ from ESP32!)
 static bool     readThermostatTx()         { return digitalRead(PIN_THERM_TX) != 0; }
@@ -44,12 +40,7 @@ void handleBoilerPin()     { mitm.onBoilerRxChange(); }
 // GATT write format (4 bytes): [mode(0=fake,1=mirror,2=mitm), chOn(0/1), tSet_x2, wd_min]
 static void onGattCmdWrite(uint16_t connHdl, BLECharacteristic* chr, uint8_t* data, uint16_t len) {
   (void)connHdl; (void)chr;
-  if (len < 4) return;
-  if (data[0] <= MODE_MITM) mitm.setMode((MitmMode)data[0]);
-  bool chOn      = data[1] != 0;
-  float tSet     = data[2] * 0.5f;
-  uint32_t wdSec = (uint32_t)data[3] * 60UL;
-  if (wdSec > 0) mitm.setRemoteCommand(chOn, tSet, wdSec, millis());
+  otApplyGattCommand(mitm, data, len, millis());
 }
 
 static void updateBTHomeAdvertising() {
@@ -115,9 +106,7 @@ void loop() {
     updateBTHomeAdvertising();
 
     char stat[20];
-    snprintf(stat, sizeof(stat), "M%d F%d %.1f/%.1f",
-             (int)mitm.mode, mitm.cache.flameOn ? 1 : 0,
-             mitm.cache.boilerTemp, mitm.cache.returnTemp);
+    otBuildGattStatus(stat, sizeof(stat), mitm);
     otStatChar.write(stat);
   }
 }
