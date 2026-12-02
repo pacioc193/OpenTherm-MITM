@@ -346,25 +346,11 @@ static void handleSerialCommand(String cmd) {
       Serial.println("OK:ot_cmd");
     }
   } else if (cmd.startsWith("SET ")) {
-    char key[24];
-    float val = 0.0f;
-    if (sscanf(cmd.c_str() + 4, "%23s %f", key, &val) == 2) {
-      BoilerCache& c = mitm.cache;
-      if      (strcmp(key, "boiler_t") == 0) { c.boilerTemp = val; c.manualOverride = true; }
-      else if (strcmp(key, "return_t") == 0) { c.returnTemp = val; c.manualOverride = true; }
-      else if (strcmp(key, "dhw_t")    == 0) { c.dhwTemp = val; }
-      else if (strcmp(key, "out_t")    == 0) { c.outsideTemp = val; }
-      else if (strcmp(key, "mod")      == 0) { c.modulation = val; }
-      else if (strcmp(key, "bar")      == 0) { c.pressure = val; }
-      else if (strcmp(key, "dhw_set")  == 0) { c.dhwSetpoint = val; }
-      else if (strcmp(key, "max_ch")   == 0) { c.maxChSetpoint = val; }
-      else if (strcmp(key, "flame")    == 0) { c.flameOn = (val != 0); c.manualOverride = true; }
-      else if (strcmp(key, "ch")       == 0) { c.chActive = (val != 0); c.manualOverride = true; }
-      else if (strcmp(key, "dhw")      == 0) { c.dhwActive = (val != 0); c.manualOverride = true; }
-      else if (strcmp(key, "fault")      == 0) { c.fault = (val != 0); }
-      else if (strcmp(key, "fault_code") == 0) { c.faultCode = (uint8_t)val; c.fault = (val > 0); }
-      else if (strcmp(key, "manual")     == 0) { c.manualOverride = (val != 0); }
-      Serial.println("OK:set");
+    char key[24], valStr[24];
+    if (sscanf(cmd.c_str() + 4, "%23s %23s", key, valStr) == 2) {
+      if (otApplyKeyValue(mitm, key, valStr, millis())) {
+        Serial.println("OK:set");
+      }
     }
   } else if (cmd == "SCAN") {
     mitm.startBoilerScan();

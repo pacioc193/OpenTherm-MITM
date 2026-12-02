@@ -67,6 +67,13 @@ struct BoilerCache {
   float    maxModulation  = 100.0f;
   float    modulation     = 25.0f;
   float    pressure       = 1.4f;
+  float    dhwFlow        = 0.0f;
+  int16_t  exhaustTemp    = 0;
+  uint16_t oemDiag        = 0;
+  uint16_t burnerStarts   = 0;
+  uint16_t burnerHours    = 0;
+  uint8_t  maxKw          = 24;
+  uint8_t  minModPct      = 15;
   uint32_t lastThermFrame = 0;
   uint32_t lastBoilFrame  = 0;
 };
@@ -107,10 +114,22 @@ struct OpenThermMitm {
   // Optional callback fired for each boiler ID scanned (rawRep == 0 means timeout / no reply)
   void (*onScanResult)(uint8_t id, uint32_t rawRep) = nullptr;
 
-  bool     scanActive   = false;
-  bool     scanWaiting  = false;
-  uint8_t  scanNextId   = 0;
-  uint32_t scanSentMs   = 0;
+  bool     scanActive     = false;
+  bool     scanWaiting    = false;
+  uint8_t  scanNextId     = 0;
+  uint32_t scanSentMs     = 0;
+
+  // Extra boiler-side commands & optional background polling of non-thermostat IDs
+  bool     pendingReset   = false;
+  int16_t  pendingProbeId = -1;
+  bool     extraPoll      = false;
+  uint8_t  extraPollIdx   = 0;
+  uint32_t lastExtraMs    = 0;
+  uint32_t lastBoilerTxMs = 0;
+  bool     extraWaiting   = false;
+
+  void requestBoilerReset()     { pendingReset = true; }
+  void requestProbeId(uint8_t id) { pendingProbeId = id; }
 
   void startBoilerScan() {
     scanActive  = true;
@@ -312,9 +331,19 @@ struct OpenThermMitm {
         break;
       case OT_ID_REL_MOD_LEVEL: cache.modulation = otToFloat(rep.value); break;
       case OT_ID_CH_PRESSURE:   cache.pressure   = otToFloat(rep.value); break;
+      case OT_ID_DHW_FLOW:      cache.dhwFlow    = otToFloat(rep.value); break;
       case OT_ID_BOILER_TEMP:   cache.boilerTemp = otToFloat(rep.value); break;
       case OT_ID_DHW_TEMP:      cache.dhwTemp    = otToFloat(rep.value); break;
       case OT_ID_RETURN_TEMP:   cache.returnTemp = otToFloat(rep.value); break;
+      case OT_ID_EXHAUST_TEMP:  cache.exhaustTemp = (int16_t)rep.value; break;
+      case OT_ID_MAX_CAP_MIN_MOD:
+        cache.maxKw     = (uint8_t)((rep.value >> 8) & 0xFF);
+        cache.minModPct = (uint8_t)(rep.value & 0xFF);
+        break;
+      case OT_ID_OEM_DIAG:      cache.oemDiag      = rep.value; break;
+      case OT_ID_BURNER_STARTS: cache.burnerStarts = rep.value; break;
+      case OT_ID_BURNER_HOURS:  cache.burnerHours  = rep.value; break;
+      case OT_ID_FAULT_FLAGS:   cache.faultCode    = (uint8_t)(rep.value & 0xFF); break;
       default: break;
     }
   }
@@ -364,6 +393,8 @@ struct OpenThermMitm {
         }
         recordFrame(DIR_ESP_TO_BOILER, outFrame, nowMs, mod);
         boilerRx.reset();
+        extraWaiting = false;
+        lastBoilerTxMs = nowMs;
         otSendManchester(outFrame, boilerTxIdleHi, thermTxInvert,
                          pins.writeBoilerTx, pins.delayUs);
       }
@@ -384,10 +415,47 @@ struct OpenThermMitm {
           scanActive = false;
           if (onScanResult) onScanResult(255, 0);
         }
+      } else if (extraWaiting) {
+        extraWaiting = false; // Consumed by ESP32 extra probe/reset, do not forward to thermostat
       } else if (mode == MODE_MITM && rep.parityOk) {
         recordFrame(DIR_ESP_TO_THERM, rawRep, nowMs);
         otSendManchester(rawRep, thermRxIdleHigh, boilerRxInvert,
                          pins.writeThermostatRx, pins.delayUs);
+      }
+    }
+
+    if (extraWaiting && nowMs - lastBoilerTxMs >= 200UL) {
+      extraWaiting = false;
+    }
+
+    // Inject on-demand boiler reset / single ID probe / periodic extra ID poll when bus is idle
+    if (!scanActive && !extraWaiting && (nowMs - lastBoilerTxMs >= 160UL)) {
+      uint32_t extraFrame = 0;
+      if (pendingReset) {
+        pendingReset = false;
+        extraFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_REMOTE_CMD, 0x0100);
+      } else if (pendingProbeId >= 0) {
+        uint8_t pid = (uint8_t)pendingProbeId;
+        pendingProbeId = -1;
+        extraFrame = otEncode(OT_MSG_READ_DATA, pid, 0x0000);
+      } else if (extraPoll && mode == MODE_MITM && (nowMs - lastExtraMs >= 15000UL)) {
+        static const uint8_t EXTRA_IDS[] = {
+          OT_ID_MAX_CAP_MIN_MOD, OT_ID_DHW_FLOW, OT_ID_EXHAUST_TEMP,
+          OT_ID_OEM_DIAG, OT_ID_BURNER_STARTS, OT_ID_BURNER_HOURS
+        };
+        uint8_t eid = EXTRA_IDS[extraPollIdx % (sizeof(EXTRA_IDS) / sizeof(EXTRA_IDS[0]))];
+        extraPollIdx++;
+        lastExtraMs = nowMs;
+        extraFrame = otEncode(OT_MSG_READ_DATA, eid, 0x0000);
+      }
+
+      if (extraFrame != 0) {
+        recordFrame(DIR_ESP_TO_BOILER, extraFrame, nowMs, true);
+        boilerRx.reset();
+        extraWaiting = true;
+        lastBoilerTxMs = nowMs;
+        otSendManchester(extraFrame, boilerTxIdleHi, thermTxInvert,
+                         pins.writeBoilerTx, pins.delayUs);
       }
     }
 

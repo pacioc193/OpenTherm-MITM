@@ -116,6 +116,24 @@ tr.stale{opacity:0.55}
   </div>
 </div>
 
+<!-- PANNELLO COLLASSABILE: COMANDI AVANZATI & DIAGNOSTICA CALDAIA (MITM / IMMERGAS) -->
+<details class="panel" open>
+  <summary>Comandi Avanzati &amp; Diagnostica Extra Caldaia (ID non inviati dal termostato)</summary>
+  <div class="bar" style="margin-bottom:8px">
+    <button class="danger" onclick="sendSet('reset_boiler',1)">Reset Blocco Caldaia (ID 004)</button>
+    <button id="bExtraPoll" onclick="toggleBool('extra_poll')">Polling Extra ID: OFF</button>
+    <span class="ctrl">
+      <input type="number" id="in_probe" min="0" max="255" value="115" placeholder="ID">
+      <button onclick="sendSet('probe',document.getElementById('in_probe').value)">Leggi ID singolo</button>
+    </span>
+    <span class="muted">Interroga ID 15, 19, 33, 115, 116, 120 sulla caldaia in modalit&agrave; MITM</span>
+  </div>
+  <table>
+    <thead><tr><th>ID</th><th>Parametro Extra Caldaia</th><th>Valore letto</th></tr></thead>
+    <tbody id="extraTable"></tbody>
+  </table>
+</details>
+
 <!-- PANNELLO COLLASSABILE: BTHOME V2 BLE BEACON -->
 <details class="panel" open>
   <summary>BTHome v2 BLE Beacon (UUID 0xFCD2 &mdash; per Shelly BLU Gateway / Home Assistant / nRF)</summary>
@@ -211,6 +229,7 @@ const TX_FIELDS=[
   {id:'018', key:'bar',      label:'Pressione Impianto', unit:'bar', step:'0.1', min:0, max:4},
   {id:'056', key:'dhw_set',  label:'Setpoint ACS', unit:'&deg;C', step:'1', min:35, max:65},
   {id:'057', key:'max_ch',   label:'Max Temp. Mandata', unit:'&deg;C', step:'1', min:25, max:85},
+  {id:'014', key:'max_mod',  label:'Max Modulazione (MITM)', unit:'%', step:'5', min:0, max:100},
   {id:'005', key:'fault_code', label:'Codice Errore OEM (Fault)', unit:'', step:'1', min:0, max:255}
 ];
 
@@ -410,6 +429,16 @@ async function refresh(){
     const bc=document.getElementById('bCh'); bc.textContent='Risc. CH: '+(j.ch?'ON':'OFF'); bc.className=j.ch?'on':'';
     const bd=document.getElementById('bDhw'); bd.textContent='ACS DHW: '+(j.dhw?'ON':'OFF'); bd.className=j.dhw?'on':'';
     const be=document.getElementById('bFault'); be.textContent='Guasto: '+(j.fault?'ON':'OFF'); be.className=j.fault?'danger':'';
+    const bep=document.getElementById('bExtraPoll'); bep.textContent='Polling Extra ID: '+(j.extra_poll?'ON':'OFF'); bep.className=j.extra_poll?'on':'';
+
+    document.getElementById('extraTable').innerHTML=[
+      ['015', 'Potenza Max / Min Modulazione', '<span class="mono">'+(j.cap_mod||'--')+'</span>'],
+      ['019', 'Portata Acqua Calda ACS (DhwFlow)', '<span class="val-big">'+(j.dhw_flow??'--')+' L/min</span>'],
+      ['033', 'Temperatura Fumi (ExhaustT)', '<span class="val-big">'+(j.exhaust_t??'--')+' &deg;C</span>'],
+      ['115', 'Codice Diagnostico OEM (OemDiag)', '<span class="mono">'+(j.oem_diag??'--')+'</span>'],
+      ['116', 'Contatore Accensioni Bruciatore', '<span class="mono">'+(j.burn_cnt??'--')+'</span>'],
+      ['120', 'Ore Funzionamento Bruciatore', '<span class="mono">'+(j.burn_hrs??'--')+' h</span>']
+    ].map(row=>'<tr><td class="mono"><b>'+row[0]+'</b></td><td>'+row[1]+'</td><td>'+row[2]+'</td></tr>').join('');
 
     // Update editable TX table values (without clobbering focused input!)
     for(const f of TX_FIELDS){
@@ -535,6 +564,13 @@ live_state = {
     "link": "USB",
     "link_detail": "--",
     "link_connected": False,
+    "extra_poll": False,
+    "cap_mod": "--",
+    "dhw_flow": "--",
+    "exhaust_t": "--",
+    "oem_diag": "--",
+    "burn_cnt": "--",
+    "burn_hrs": "--",
 }
 scan_state = {"running": False, "progress": 0, "results": []}
 
@@ -746,6 +782,18 @@ def update_live_from_frame(m):
                 live_state["dhw_set"] = round(f88, 1)
             elif did == 57 and mtype in ("READ_ACK", "WRITE_ACK"):
                 live_state["max_ch"] = round(f88, 1)
+            elif did == 15 and mtype == "READ_ACK":
+                live_state["cap_mod"] = f"{(u16 >> 8) & 0xFF} kW / min {u16 & 0xFF}%"
+            elif did == 19 and mtype == "READ_ACK":
+                live_state["dhw_flow"] = round(f88, 2)
+            elif did == 33 and mtype == "READ_ACK":
+                live_state["exhaust_t"] = u16 if u16 < 32768 else u16 - 65536
+            elif did == 115 and mtype == "READ_ACK":
+                live_state["oem_diag"] = u16
+            elif did == 116 and mtype == "READ_ACK":
+                live_state["burn_cnt"] = u16
+            elif did == 120 and mtype == "READ_ACK":
+                live_state["burn_hrs"] = u16
             elif did == 124 and direction == "T->E":
                 live_state["ot_ver_m"] = f"v{f88:.2f}"
             elif did == 126 and direction == "T->E":
@@ -843,7 +891,8 @@ def send_cmd(cmd):
 
 ALLOWED_SET_KEYS = {
     "boiler_t", "return_t", "dhw_t", "out_t", "mod", "bar",
-    "dhw_set", "max_ch", "flame", "ch", "dhw", "fault", "fault_code", "manual",
+    "dhw_set", "max_ch", "max_mod", "flame", "ch", "dhw",
+    "fault", "fault_code", "manual", "reset_boiler", "probe", "extra_poll",
 }
 
 
@@ -909,10 +958,12 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 return
             send_cmd(f"SET {k} {val:.2f}")
             with state_lock:
-                if k in ("flame", "ch", "dhw", "fault", "manual"):
+                if k in ("flame", "ch", "dhw", "fault", "manual", "extra_poll"):
                     live_state[k] = val != 0
                     if k in ("flame", "ch", "dhw"):
                         live_state["manual"] = True
+                elif k in ("reset_boiler", "probe"):
+                    pass
                 elif k == "fault_code":
                     live_state["fault_code"] = int(val)
                     live_state["fault"] = val > 0

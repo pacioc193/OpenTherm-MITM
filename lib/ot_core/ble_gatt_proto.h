@@ -58,8 +58,11 @@ static inline bool otApplyKeyValue(OpenThermMitm& mitm,
   else if (strcmp(key, "flame")      == 0) { c.flameOn = (val != 0); c.manualOverride = true; }
   else if (strcmp(key, "fault")      == 0) { c.fault = (val != 0); }
   else if (strcmp(key, "fault_code") == 0) { c.faultCode = (uint8_t)val; c.fault = (val > 0); }
-  else if (strcmp(key, "manual")     == 0) { c.manualOverride = (val != 0); }
-  else if (strcmp(key, "scan")       == 0) { if (val != 0) mitm.startBoilerScan(); else mitm.stopBoilerScan(); }
+  else if (strcmp(key, "manual")       == 0) { c.manualOverride = (val != 0); }
+  else if (strcmp(key, "scan")         == 0) { if (val != 0) mitm.startBoilerScan(); else mitm.stopBoilerScan(); }
+  else if (strcmp(key, "reset_boiler") == 0) { if (val != 0) mitm.requestBoilerReset(); }
+  else if (strcmp(key, "probe")        == 0) { mitm.requestProbeId((uint8_t)val); }
+  else if (strcmp(key, "extra_poll")   == 0) { mitm.extraPoll = (val != 0); }
   else return false;
 
   return true;
