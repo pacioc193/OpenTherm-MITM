@@ -1,57 +1,45 @@
-# OpenTherm-MITM
+# OpenTherm-MITM (ESP32 & XIAO nRF52840)
 
-Firmware base compatto per il gateway **OpenTherm Man-in-the-Middle** sulla scheda termostato **EMOS `2801-OT REV:5`** (caldaia **Immergas VICTRIX 24 TT ErP**, morsetti `41–44` senza ponticello `X40`).
+Gateway **OpenTherm Man-in-the-Middle** per scheda termostato **EMOS `2801-OT REV:5`** (caldaia **Immergas VICTRIX 24 TT ErP**, morsetti `41–44` senza `X40`), integrato con **Shelly BLU Gateway Gen3** e **Tab5 Thermostat**.
 
-## Struttura (pensata per passare facilmente da ESP32 a nRF52)
-- `lib/ot_core/opentherm_mitm.h`: logica OpenTherm pura, senza alcuna dipendenza da ESP32 o Arduino. Per passare in futuro a **nRF52** (alimentato dalle 2×AA) basta cambiare solo le 4 funzioni dei pin.
-- `include/pins.h`: assegnazione dei 4 pin di segnale (ESP32, ESP32-C3, ESP32-S3).
-- `src/main.cpp`: Wi-Fi, pagina minima per aggiornamento OTA via browser o `curl`, e inoltro trasparente (passthrough) dei segnali con conteggio degli impulsi su `/status`.
+## Architettura (condivisa tra ESP32 e nRF52840)
+- `lib/ot_core/` — codice C++ puro, zero dipendenze da ESP32/nRF:
+  - `opentherm_frame.h`: codifica/decodifica frame OpenTherm 32-bit, parità pari, temperature `f8.8`
+  - `opentherm_phy.h`: ricevitore/trasmettitore Manchester 1 kHz (verificato sul frame reale `0x00030000`)
+  - `opentherm_mitm.h`: 3 modalità (`Fake Boiler`, `Mirror`, `MITM`), cache caldaia e watchdog
+  - `bthome_v2.h`: generatore pacchetti BLE **BTHome v2** (`UUID 0xFCD2`) per Shelly BLU Gateway Gen3
+- `src/main_esp32.cpp`: Wi-Fi, pagina web con cambio modalità live, endpoint `/ot` per Shelly, OTA 1-click da GitHub
+- `src/main_nrf.cpp`: **XIAO nRF52840** con advertising **BTHome v2** + servizio **GATT custom** (`[mode, chOn, tSet*2, wd_min]`)
+- `flash.ps1` / `flash.bat`: script Windows (anche **Windows on ARM**) per compilare e caricare in 1 comando
 
-## Primo caricamento (via USB)
+## Uso rapido da PC (Windows / Windows on ARM)
 
-1. Copia il file Wi-Fi e inserisci i tuoi dati:
-   ```bash
-   cp include/secrets.h.example include/secrets.h
-   ```
-2. Compila e carica con PlatformIO (`esp32dev`, `esp32c3` oppure `esp32s3`):
-   ```bash
-   pio run -e esp32dev -t upload
-   ```
+Prerequisito una tantum: `pip install platformio` (Python ARM64/x64 su Windows 11).
 
-## Aggiornamento OTA
+```bat
+flash.bat esp32 usb          :: Compila e carica su ESP32 via USB
+flash.bat esp32 ota          :: Compila e invia subito via OTA a opentherm-mitm.local
+flash.bat esp32c3 usb        :: Per ESP32-C3 (o esp32s3)
+flash.bat nrf usb            :: Compila e carica su Seeed XIAO nRF52840 via USB
+flash.bat monitor            :: Monitor seriale 115200
+```
 
-- **1 click da GitHub (senza scaricare nulla sul PC)**:
-  apri `http://opentherm-mitm.local/` e premi **Update from GitHub (latest)** (oppure `curl -X POST http://opentherm-mitm.local/ota/github`).
-- **Manuale da file `.bin`**:
-  carica `firmware.bin` dal form su `http://opentherm-mitm.local/` oppure:
-  ```bash
-  curl -F "fw=@.pio/build/esp32dev/firmware.bin" http://opentherm-mitm.local/ota
-  ```
+## I 6 step già predisposti
 
-## Configurazione GitHub Actions (Release `latest` automatica)
+1. **Emulatore caldaia sul banco (`MODE_FAKE_BOILER`, attivo di default al boot)**: l'ESP32/nRF risponde al termostato EMOS simulando una Victrix 24 TT (`ID 0, 1, 3, 5, 17, 18, 25, 26, 28, 48, 49, 56, 57`).
+2. **Passaggio a XIAO nRF52840**: pronto con `flash.bat nrf usb` (pin `D0..D3` + `3V3` dalle 2×AA, mai `BAT+`, togliere le pile prima di collegare USB-C!).
+3. **Caldaia reale in trasparente (`MODE_MIRROR`)**: `POST /mode?set=mirror` — inoltra tutto 1:1 e aggiorna la cache con le risposte vere della caldaia.
+4. **MITM attivo con cache/override (`MODE_MITM`)**: `POST /mode?set=mitm` + comando da Shelly `GET /ot?ch=1&tset=48.5&wd=300`.
+5. **Advertising BLE BTHome v2**: attivo su `main_nrf.cpp` ogni 5 s (`packet_id`, batteria, T mandata, T ritorno, T ACS, fiamma).
+6. **GATT custom su nRF52840**: scrittura 4 byte `[mode, chOn, tSet*2, wd_min]` + lettura/notifica stato.
 
-Ad ogni push su `main`, GitHub compila automaticamente `firmware-esp32dev.bin`, `firmware-esp32c3.bin` e `firmware-esp32s3.bin` e li pubblica sia negli **Artifact** sia nella **Release `latest`**:
+## Pinout (`include/pins.h`)
 
-1. Su GitHub vai in **Settings → Secrets and variables → Actions** e aggiungi:
-   - `WIFI_SSID` — nome della tua Wi-Fi
-   - `WIFI_PASSWORD` — password della tua Wi-Fi
-   - `OTA_GITHUB_TOKEN` — un GitHub Fine-Grained Token in sola lettura (`Contents: Read-only` sul solo repo `OpenTherm-MITM`, necessario perché il repo è privato).
-2. Dopo il primo flash via USB (o scaricando il primo `.bin` dagli Artifact), per tutti gli aggiornamenti futuri ti basterà premere **Update from GitHub**!
-
-## Indirizzi HTTP
-
-- `GET /` — mini pagina con bottone **Update from GitHub** e upload `.bin`
-- `GET /status` — JSON con versione, scheda, uptime, segnale Wi-Fi e impulsi letti
-- `POST /ota/github` — scarica e installa l'ultimo firmware dalla Release `latest` di GitHub
-- `POST /ota` — caricamento manuale `.bin` + riavvio automatico
-- `POST /reboot` — riavvio remoto
-
-## Collegamento dei 4 fili (`include/pins.h`)
-
-| Segnale | ESP32 | ESP32-C3 / S3 | Punto sulla scheda `2801-OT` |
-|---|---|---|---|
-| `PIN_THERM_TX` (`A_MCU`) | GPIO 18 | GPIO 4 | Pad inferiore sotto la resistenza `103` (10 kΩ) |
-| `PIN_BOILER_TX` (`A_BUS`) | GPIO 19 | GPIO 5 | Lato sollevato della `103` (10 kΩ verso `:L7`) |
-| `PIN_THERM_RX` (`B_MCU`) | GPIO 21 | GPIO 6 | Pad inferiore della `392` (pull-up resta sul PCB) |
-| `PIN_BOILER_RX` (`B_BUS`) | GPIO 22 | GPIO 7 | Pin 4 sollevato di `EL 357N` (con Kapton sotto) |
-| `GND` | `GND` | `GND` | Pin 4 del connettore RF sul retro (o pad `G`) |
+| Segnale | ESP32 | ESP32-C3 / S3 | XIAO nRF52840 | Punto sulla scheda `2801-OT` |
+|---|---|---|---|---|
+| `PIN_THERM_TX` (`A_MCU`) | GPIO 18 | GPIO 4 | `D0` | Pad inferiore sotto resistenza `103` (10 kΩ) |
+| `PIN_BOILER_TX` (`A_BUS`) | GPIO 19 | GPIO 5 | `D1` | Lato sollevato resistenza `103` (verso `:L7`) |
+| `PIN_THERM_RX` (`B_MCU`) | GPIO 21 | GPIO 6 | `D2` | Pad inferiore resistenza `392` (pull-up resta sul PCB) |
+| `PIN_BOILER_RX` (`B_BUS`) | GPIO 22 | GPIO 7 | `D3` | Pin 4 sollevato di `EL 357N` (con Kapton sotto) |
+| `GND` | `GND` | `GND` | `GND` | Pin 4 header RF sul retro (o pad `G`) |
+| `VBAT+` (solo nRF) | — | — | `3V3` | Pin 3 header RF sul retro (2×AA, **mai `BAT+`**) |

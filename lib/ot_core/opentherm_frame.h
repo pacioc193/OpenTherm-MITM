@@ -1,0 +1,78 @@
+#pragma once
+
+#include <stdint.h>
+
+// OpenTherm message types (bits 30..28)
+static const uint8_t OT_MSG_READ_DATA       = 0;
+static const uint8_t OT_MSG_WRITE_DATA      = 1;
+static const uint8_t OT_MSG_INVALID_DATA    = 2;
+static const uint8_t OT_MSG_READ_ACK        = 4;
+static const uint8_t OT_MSG_WRITE_ACK       = 5;
+static const uint8_t OT_MSG_DATA_INVALID    = 6;
+static const uint8_t OT_MSG_UNKNOWN_DATA_ID = 7;
+
+// Common OpenTherm Data IDs
+static const uint8_t OT_ID_STATUS           = 0;   // Master/Slave status flags
+static const uint8_t OT_ID_TSET             = 1;   // Control setpoint (flow temp, f8.8)
+static const uint8_t OT_ID_MASTER_CONFIG    = 2;
+static const uint8_t OT_ID_SLAVE_CONFIG     = 3;
+static const uint8_t OT_ID_FAULT_FLAGS      = 5;
+static const uint8_t OT_ID_MAX_REL_MOD      = 14;
+static const uint8_t OT_ID_ROOM_SETPOINT    = 16;
+static const uint8_t OT_ID_REL_MOD_LEVEL    = 17;  // Burner modulation % (f8.8)
+static const uint8_t OT_ID_CH_PRESSURE      = 18;  // Water pressure bar (f8.8)
+static const uint8_t OT_ID_ROOM_TEMP        = 24;
+static const uint8_t OT_ID_BOILER_TEMP      = 25;  // Flow temp C (f8.8)
+static const uint8_t OT_ID_DHW_TEMP         = 26;  // Hot water temp C (f8.8)
+static const uint8_t OT_ID_OUTSIDE_TEMP     = 27;
+static const uint8_t OT_ID_RETURN_TEMP      = 28;  // Return temp C (f8.8)
+static const uint8_t OT_ID_DHW_BOUNDS       = 48;
+static const uint8_t OT_ID_CH_BOUNDS        = 49;
+static const uint8_t OT_ID_DHW_SETPOINT     = 56;
+static const uint8_t OT_ID_MAX_CH_SETPOINT  = 57;
+
+struct OpenThermFrame {
+  uint8_t  type;
+  uint8_t  id;
+  uint16_t value;
+  uint32_t raw;
+  bool     parityOk;
+};
+
+static inline bool otEvenParity(uint32_t v) {
+  v ^= v >> 16;
+  v ^= v >> 8;
+  v ^= v >> 4;
+  v ^= v >> 2;
+  v ^= v >> 1;
+  return (v & 1U) == 0;
+}
+
+static inline uint32_t otEncode(uint8_t msgType, uint8_t dataId, uint16_t dataValue) {
+  uint32_t frame = ((uint32_t)(msgType & 0x07) << 28)
+                 | ((uint32_t)dataId << 16)
+                 | (uint32_t)dataValue;
+  if (!otEvenParity(frame)) {
+    frame |= (1UL << 31);
+  }
+  return frame;
+}
+
+static inline OpenThermFrame otDecode(uint32_t raw) {
+  OpenThermFrame f;
+  f.raw      = raw;
+  f.parityOk = otEvenParity(raw);
+  f.type     = (raw >> 28) & 0x07;
+  f.id       = (raw >> 16) & 0xFF;
+  f.value    = raw & 0xFFFF;
+  return f;
+}
+
+static inline float otToFloat(uint16_t v) {
+  return (int16_t)v / 256.0f;
+}
+
+static inline uint16_t otFromFloat(float v) {
+  int32_t fixed = (int32_t)(v * 256.0f + (v >= 0 ? 0.5f : -0.5f));
+  return (uint16_t)(int16_t)fixed;
+}
