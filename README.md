@@ -35,11 +35,11 @@ flash.bat monitor            :: Monitor seriale 115200
 
 ## Pinout (`include/pins.h`)
 
-| Segnale | ESP32 | ESP32-C3 / S3 | XIAO nRF52840 | Punto sulla scheda `2801-OT` |
+| Nome filo | Direzione | ESP32-WROOM | XIAO nRF52840 | Punto sulla scheda EMOS `2801-OT` |
 |---|---|---|---|---|
-| `PIN_THERM_TX` (`A_MCU`) | GPIO 18 | GPIO 4 | `D0` | Pad inferiore sotto resistenza `103` (10 kΩ) |
-| `PIN_BOILER_TX` (`A_BUS`) | GPIO 19 | GPIO 5 | `D1` | Lato sollevato resistenza `103` (verso `:L7`) |
-| `PIN_THERM_RX` (`B_MCU`) | GPIO 21 | GPIO 6 | `D2` | Pad inferiore resistenza `392` (pull-up resta sul PCB) |
-| `PIN_BOILER_RX` (`B_BUS`) | GPIO 22 | GPIO 7 | `D3` | Pin 4 sollevato di `EL 357N` (con Kapton sotto) |
-| `GND` | `GND` | `GND` | `GND` | Pin 4 header RF sul retro (o pad `G`) |
-| `VBAT+` (solo nRF) | — | — | `3V3` | Pin 3 header RF sul retro (2×AA, **mai `BAT+`**) |
+| **MCU TX** | Termostato → ESP/nRF (`INPUT`) | **GPIO 18** | **D0** (pin 1) | Pad inferiore sotto resistenza `103` (10 kΩ) |
+| **OT TX** | ESP/nRF → Bus caldaia (`OUTPUT`) | **GPIO 19** | **D1** (pin 2) | Lato sollevato resistenza `103` (10 kΩ verso `:L7`) |
+| **MCU RX** | ESP/nRF → Termostato (`OPEN_DRAIN`) | **GPIO 21** | **D2** (pin 3) | Pad inferiore resistenza `392` (pull-up resta sul PCB) |
+| **OT RX** | Bus caldaia → ESP/nRF (`INPUT_PULLUP`) | **GPIO 22** | **D3** (pin 4) | Pin 4 sollevato di `EL 357N` (con Kapton sotto) |
+| **GND** | Massa comune | **GND** | **GND** (pin 13) | Pin 4 header RF sul retro (o pad `G`) |
+| **VBAT+** | Alimentazione 2×AA *(solo nRF)* | — | **3V3** (pin 12) | Pin 3 header RF sul retro (**mai su `BAT+`**) |
