@@ -8,12 +8,14 @@
 #include <esp_ota_ops.h>
 #include <BLEDevice.h>
 #include <BLEServer.h>
+#include <BLEScan.h>
 #include <BLEAdvertising.h>
 
 #include "pins.h"
 #include "opentherm_mitm.h"
 #include "bthome_v2.h"
 #include "ble_gatt_proto.h"
+#include "ble_cmd_beacon.h"
 #include "secrets.h" // Copy include/secrets.h.example to include/secrets.h
 
 #ifndef BOARD_NAME
@@ -38,15 +40,38 @@ static WebServer server(80);
 static bool otaSuccess = false;
 static String serialLine;
 
-// BTHome v2 BLE Advertising + portable GATT server state
+// BTHome v2 BLE Advertising + portable GATT server + Shelly BLE Command Beacon receiver
 static BLEServer*         bleServer  = nullptr;
 static BLECharacteristic* otStatChar = nullptr;
 static BLEAdvertising*    bleAdv     = nullptr;
-static bool     bleConnected   = false;
-static uint8_t  bthomePacketId = 0;
-static uint32_t lastBthomeMs   = 0;
-static char     bthomeMac[20]  = "--";
-static char     bthomeHex[64]  = "";
+static BLEScan*           bleScan    = nullptr;
+static bool     bleConnected    = false;
+static bool     bleScanRunning  = false;
+static uint8_t  bthomePacketId  = 0;
+static uint8_t  lastBeaconSeq   = 0;
+static uint32_t lastBthomeMs    = 0;
+static uint32_t lastBleScanMs   = 0;
+static char     bthomeMac[20]   = "--";
+static char     bthomeHex[64]   = "";
+
+class OtBeaconScanCallbacks : public BLEAdvertisedDeviceCallbacks {
+  void onResult(BLEAdvertisedDevice dev) override {
+    if (!dev.haveManufacturerData()) return;
+    std::string mfg = dev.getManufacturerData();
+    if (otApplyBleBeacon(mitm, (const uint8_t*)mfg.data(), mfg.size(), lastBeaconSeq, millis())) {
+      Serial.printf("BEACON:RX seq=%u mode=%d ch=%d dhw=%d tset=%.1f max_mod=%.0f active=%d\n",
+                    (unsigned)lastBeaconSeq, (int)mitm.mode,
+                    mitm.cmd.chEnable ? 1 : 0, mitm.cmd.dhwEnable ? 1 : 0,
+                    mitm.cmd.tSet, mitm.cmd.maxMod, mitm.cmd.active ? 1 : 0);
+    }
+  }
+};
+
+static void onBleScanComplete(BLEScanResults res) {
+  (void)res;
+  if (bleScan) bleScan->clearResults();
+  bleScanRunning = false;
+}
 
 class OtServerCallbacks : public BLEServerCallbacks {
   void onConnect(BLEServer* s) override { (void)s; bleConnected = true; }
@@ -130,6 +155,11 @@ static void setupBTHome() {
   svc->start();
 
   bleAdv = BLEDevice::getAdvertising();
+  bleScan = BLEDevice::getScan();
+  bleScan->setAdvertisedDeviceCallbacks(new OtBeaconScanCallbacks(), true);
+  bleScan->setActiveScan(false); // Passive scan = low power, receives Manufacturer Data
+  bleScan->setInterval(100);
+  bleScan->setWindow(80);
   updateBTHomeAdvertising();
 }
 
@@ -570,6 +600,10 @@ void loop() {
   if (now - lastBthomeMs >= 2500UL) {
     lastBthomeMs = now;
     updateBTHomeAdvertising();
+  }
+  if (!bleConnected && !bleScanRunning && bleScan && now - lastBleScanMs >= 6000UL) {
+    lastBleScanMs = now;
+    bleScanRunning = bleScan->start(1, onBleScanComplete, false);
   }
   server.handleClient();
 }

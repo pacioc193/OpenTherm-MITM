@@ -5,6 +5,7 @@
 #include "opentherm_mitm.h"
 #include "bthome_v2.h"
 #include "ble_gatt_proto.h"
+#include "ble_cmd_beacon.h"
 
 // Seeed Studio XIAO nRF52840 entry point (Steps 2, 5, 6):
 // - Reuses 100% of lib/ot_core (Fake Boiler / Mirror / MITM)
@@ -32,7 +33,17 @@ static OpenThermMitm mitm = {
 };
 
 static uint8_t  bthomePacketId = 0;
+static uint8_t  lastBeaconSeq  = 0;
 static uint32_t lastAdvMs      = 0;
+
+static void onBleScanRx(ble_gap_evt_adv_report_t* report) {
+  uint8_t buf[31];
+  uint8_t len = Bluefruit.Scanner.parseReportByType(report, BLE_GAP_AD_TYPE_MANUFACTURER_SPECIFIC_DATA, buf, sizeof(buf));
+  if (len >= 12) {
+    otApplyBleBeacon(mitm, buf, len, lastBeaconSeq, millis());
+  }
+  Bluefruit.Scanner.resume();
+}
 
 void handleThermostatPin() { mitm.onThermostatTxChange(); }
 void handleBoilerPin()     { mitm.onBoilerRxChange(); }
@@ -80,6 +91,13 @@ static void setupBle() {
   otStatChar.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
   otStatChar.setMaxLen(48);
   otStatChar.begin();
+
+  // Passive low-power scanner for Shelly BLE.advertiseOnce() command beacons
+  Bluefruit.Scanner.setRxCallback(onBleScanRx);
+  Bluefruit.Scanner.restartOnDisconnect(true);
+  Bluefruit.Scanner.setInterval(1600, 160); // 100ms window every 1s (low duty cycle)
+  Bluefruit.Scanner.useActiveScan(false);
+  Bluefruit.Scanner.start(0);
 
   updateBTHomeAdvertising();
 }

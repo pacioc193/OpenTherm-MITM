@@ -8,6 +8,8 @@ Usage:
   python ble_tool.py status                             -> Connect via GATT and read status characteristic
   python ble_tool.py set "mode=mitm ch=1 tset=58.5 max_mod=80 wd=15"
                                                         -> Send any key=val settings via GATT
+  python ble_tool.py beacon <mode> <ch> <tset> <max_mod> <wd_min>
+                                                        -> Broadcast Shelly-compatible BLE Command Beacon (WinRT)
   python ble_tool.py cmd <mode> <ch> <tset> <wd_min>    -> Legacy 4-byte binary GATT command
 """
 
@@ -164,6 +166,57 @@ async def run_gatt_cmd(mode_str, ch_str, tset_str, wd_str):
         print(f"[GATT] Status: {raw.decode('utf-8', errors='replace')}")
 
 
+def run_beacon_tx(mode_str, ch_str, tset_str, max_mod_str, wd_str, duration_s=8.0):
+    if mode_str not in MODE_MAP:
+        print("Invalid mode. Use: fake | mirror | mitm | keep")
+        sys.exit(1)
+    try:
+        from winrt.windows.devices.bluetooth.advertisement import (
+            BluetoothLEManufacturerData,
+            BluetoothLEAdvertisementPublisher,
+        )
+        from winrt.windows.storage.streams import DataWriter
+    except ImportError as exc:
+        print(f"WinRT BLE publisher unavailable: {exc}")
+        sys.exit(1)
+
+    import time
+    seq = int(time.time()) % 254 + 1
+    mode_b = MODE_MAP[mode_str]
+    ch_b = 1 if ch_str in ("1", "true", "on") else 0
+    flags = (0x01 if ch_b else 0x00) | 0x02  # chOn | dhwOn
+    tset_x2 = max(0, min(255, int(round(float(tset_str) * 2.0))))
+    max_mod = max(0, min(100, int(float(max_mod_str))))
+    wd_min = max(0, min(255, int(wd_str)))
+    dhw_set = 50
+    p9 = bytes([ord("O"), ord("T"), seq, mode_b, flags, tset_x2, max_mod, wd_min, dhw_set])
+    crc = 0xA5
+    for b in p9:
+        crc ^= b
+    payload = p9 + bytes([crc])
+
+    writer = DataWriter()
+    writer.write_bytes(payload)
+    mfg = BluetoothLEManufacturerData()
+    mfg.company_id = 0xFFFF
+    mfg.data = writer.detach_buffer()
+
+    pub = BluetoothLEAdvertisementPublisher()
+    pub.advertisement.manufacturer_data.append(mfg)
+    pub.start()
+    print(
+        f"[BEACON] Broadcasting 0xFFFF payload={payload.hex().upper()} "
+        f"(seq={seq} mode={mode_str} ch={ch_b} tset={tset_x2/2.0:.1f}C max_mod={max_mod}% wd={wd_min}m) "
+        f"for {duration_s:.0f}s...",
+        flush=True,
+    )
+    try:
+        time.sleep(duration_s)
+    finally:
+        pub.stop()
+        print("[BEACON] Stopped.", flush=True)
+
+
 def main():
     args = sys.argv[1:]
     try:
@@ -173,6 +226,8 @@ def main():
             asyncio.run(run_gatt_status())
         elif args[0] == "set" and len(args) >= 2:
             asyncio.run(run_gatt_set(" ".join(args[1:])))
+        elif args[0] == "beacon" and len(args) == 6:
+            run_beacon_tx(args[1], args[2], args[3], args[4], args[5])
         elif args[0] == "cmd" and len(args) == 5:
             asyncio.run(run_gatt_cmd(args[1], args[2], args[3], args[4]))
         else:
