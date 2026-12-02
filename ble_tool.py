@@ -221,7 +221,7 @@ DFU_CTRL_UUID = "00001531-1212-efde-1523-785feabcd123"
 DFU_PKT_UUID  = "00001532-1212-efde-1523-785feabcd123"
 
 
-async def run_nrf_ble_ota(zip_path: str):
+async def run_nrf_ble_ota(zip_path: str, retries=1):
     import json
     import zipfile
 
@@ -232,7 +232,7 @@ async def run_nrf_ble_ota(zip_path: str):
     print(f"[OTA] Loaded {zip_path}: bin={len(fw_bin)} bytes, dat={len(init_pkt)} bytes")
 
     # Step 1: Check if already in AdaDFU bootloader, otherwise trigger DFU from OT-MITM
-    dfu_dev = await BleakScanner.find_device_by_name("AdaDFU", timeout=3.0)
+    dfu_dev = await BleakScanner.find_device_by_name("AdaDFU", timeout=6.0)
     if not dfu_dev:
         dev = await find_target()
         print(f"[OTA] Triggering BLE DFU mode on {dev.name or TARGET_NAME} ({dev.address})...")
@@ -263,48 +263,76 @@ async def run_nrf_ble_ota(zip_path: str):
                     raise RuntimeError(f"DFU error op=0x{expected_op:02X} status=0x{r[2]:02X}")
                 return r
 
+    need_retry = False
     async with BleakClient(dfu_dev) as client:
         await client.start_notify(DFU_CTRL_UUID, on_ctrl)
 
         # 1) Start DFU Application (op=0x01, type=0x04) + image sizes [SD(4), BL(4), APP(4)]
         await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x01, 0x04]), response=True)
         await client.write_gatt_char(DFU_PKT_UUID, struct.pack("<III", 0, 0, len(fw_bin)), response=False)
-        await wait_resp(0x01)
+        r1 = await asyncio.wait_for(resp_q.get(), timeout=15.0)
+        if len(r1) >= 3 and r1[0] == 0x10 and r1[1] == 0x01 and r1[2] == 0x02 and retries > 0:
+            print("[OTA] Bootloader in stale state, resetting AdaDFU...", flush=True)
+            try:
+                await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x06]), response=True)
+            except Exception:
+                pass
+            need_retry = True
+        elif not (len(r1) >= 3 and r1[0] == 0x10 and r1[1] == 0x01 and r1[2] == 0x01):
+            raise RuntimeError(f"DFU error op=0x01 resp={r1.hex()}")
 
-        # 2) Receive Init Packet (op=0x02, start=0x00 -> data -> end=0x01)
-        await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x02, 0x00]), response=True)
-        for i in range(0, len(init_pkt), 20):
-            await client.write_gatt_char(DFU_PKT_UUID, init_pkt[i:i+20], response=False)
-        await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x02, 0x01]), response=True)
-        await wait_resp(0x02)
+        if not need_retry:
+            # 2) Receive Init Packet (op=0x02, start=0x00 -> data -> end=0x01)
+            await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x02, 0x00]), response=True)
+            for i in range(0, len(init_pkt), 20):
+                await client.write_gatt_char(DFU_PKT_UUID, init_pkt[i:i+20], response=False)
+            await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x02, 0x01]), response=True)
+            await wait_resp(0x02)
 
-        # 3) Set Packet Receipt Notification every 12 packets (op=0x08)
-        prn = 12
-        await client.write_gatt_char(DFU_CTRL_UUID, struct.pack("<BH", 0x08, prn), response=True)
+            # 3) Set Packet Receipt Notification every 6 packets (op=0x08)
+            #    Hardware flow control: wait for nRF52840 0x11 PRN ACK after every 6 packets
+            #    (120 bytes) so SoftDevice RX / Flash buffers never overflow, with zero extra sleep.
+            prn = 6
+            await client.write_gatt_char(DFU_CTRL_UUID, struct.pack("<BH", 0x08, prn), response=True)
 
-        # 4) Receive Firmware Image (op=0x03)
-        await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x03]), response=True)
-        total = len(fw_bin)
-        pkt_cnt = 0
-        for i in range(0, total, 20):
-            await client.write_gatt_char(DFU_PKT_UUID, fw_bin[i:i+20], response=False)
-            pkt_cnt += 1
-            if pkt_cnt % prn == 0:
-                await asyncio.wait_for(resp_q.get(), timeout=10.0)
-                pct = min(100, int((i + 20) * 100 / total))
-                print(f"\r[OTA] Uploading... {pct:3d}% ({min(i+20, total)}/{total} bytes)", end="", flush=True)
-        await wait_resp(0x03)
-        print("\n[OTA] Image received! Validating...")
+            # 4) Receive Firmware Image (op=0x03)
+            await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x03]), response=True)
+            total = len(fw_bin)
+            pkt_cnt = 0
+            last_pct = -10
+            for i in range(0, total, 20):
+                chunk = fw_bin[i:i+20]
+                await client.write_gatt_char(DFU_PKT_UUID, chunk, response=False)
+                pkt_cnt += 1
+                sent = i + len(chunk)
+                if pkt_cnt % prn == 0:
+                    r = await asyncio.wait_for(resp_q.get(), timeout=10.0)
+                    if len(r) >= 3 and r[0] == 0x10:
+                        raise RuntimeError(f"DFU error during transfer op=0x{r[1]:02X} status=0x{r[2]:02X} at {sent}/{total}")
+                    if len(r) >= 5 and r[0] == 0x11:
+                        rx_bytes = struct.unpack_from("<I", r, 1)[0]
+                        if rx_bytes != sent:
+                            raise RuntimeError(f"DFU packet loss: sent={sent} nrf_rx={rx_bytes}")
+                    pct = min(100, int(sent * 100 / total))
+                    if pct >= last_pct + 10 or pct == 100:
+                        last_pct = (pct // 10) * 10
+                        print(f"[OTA] Uploading... {pct:3d}% ({sent}/{total} bytes)", flush=True)
+            await wait_resp(0x03)
+            print("[OTA] Image received! Validating...", flush=True)
 
-        # 5) Validate (op=0x04) & Activate + Reset (op=0x05)
-        await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x04]), response=True)
-        await wait_resp(0x04)
-        print("[OTA] Validated! Activating & rebooting XIAO nRF52840...")
-        try:
-            await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x05]), response=False)
-        except Exception:
-            pass
-        print("[OTA] Done! Device is rebooting with the new firmware.")
+            # 5) Validate (op=0x04) & Activate + Reset (op=0x05)
+            await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x04]), response=True)
+            await wait_resp(0x04)
+            print("[OTA] Validated! Activating & rebooting XIAO nRF52840...", flush=True)
+            try:
+                await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x05]), response=True)
+            except Exception:
+                pass
+            print("[OTA] Done! Device is rebooting with the new firmware.", flush=True)
+
+    if need_retry:
+        await asyncio.sleep(3.0)
+        await run_nrf_ble_ota(zip_path, retries=retries - 1)
 
 
 async def run_ble_console(duration_s=None, initial_cmd=None):

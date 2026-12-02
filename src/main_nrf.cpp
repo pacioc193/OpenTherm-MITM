@@ -136,7 +136,18 @@ static void onGattCmdWrite(uint16_t connHdl, BLECharacteristic* chr, uint8_t* da
   }
 }
 
-static void updateBTHomeAdvertising() {
+static uint8_t cachedBatPct = 100;
+static uint32_t lastBatReadMs = 0;
+
+static uint8_t getCachedBatteryPct(uint32_t nowMs) {
+  if (lastBatReadMs == 0 || (nowMs - lastBatReadMs >= 60000UL)) {
+    lastBatReadMs = nowMs ? nowMs : 1;
+    cachedBatPct = readVddBatteryPct();
+  }
+  return cachedBatPct;
+}
+
+static void updateBTHomeAdvertising(uint32_t nowMs) {
   uint8_t svcData[28];
   // 16-bit Service Data UUID 0xFCD2 (little-endian: 0xD2, 0xFC) + alternating BTHome v2 payload
   svcData[0] = 0xD2;
@@ -144,7 +155,7 @@ static void updateBTHomeAdvertising() {
   ++bthomePacketId;
   size_t n = (bthomePacketId & 1U) == 0
       ? buildBTHomeTemps(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache)
-      : buildBTHomeBoiler(svcData + 2, sizeof(svcData) - 2, bthomePacketId, readVddBatteryPct(), mitm.cache);
+      : buildBTHomeBoiler(svcData + 2, sizeof(svcData) - 2, bthomePacketId, getCachedBatteryPct(nowMs), mitm.cache);
 
   Bluefruit.Advertising.stop();
   Bluefruit.Advertising.clearData();
@@ -153,12 +164,14 @@ static void updateBTHomeAdvertising() {
   Bluefruit.ScanResponse.clearData();
   Bluefruit.ScanResponse.addName();
   Bluefruit.Advertising.restartOnDisconnect(true);
-  Bluefruit.Advertising.setInterval(800, 1600); // 500 ms .. 1 s (low power on 2xAA)
+  Bluefruit.Advertising.setInterval(1200, 2000); // 750 ms .. 1.25 s (ultra low power on 2xAA)
   Bluefruit.Advertising.start(0);
 }
 
 static void setupBle() {
+  Bluefruit.autoConnLed(false);
   Bluefruit.begin(1, 1); // 1 peripheral (BTHome/GATT/DFU) + 1 central (Shelly beacon scanner)
+  sd_power_dcdc_mode_set(NRF_POWER_DCDC_ENABLE); // Enable internal DC-DC (~35-40% radio/CPU savings)
   Bluefruit.setTxPower(0);
   Bluefruit.setName("OT-MITM");
 
@@ -178,17 +191,24 @@ static void setupBle() {
   otStatChar.setMaxLen(48);
   otStatChar.begin();
 
-  // Passive low-power scanner for Shelly BLE.advertiseOnce() command beacons
+  // Passive low-power scanner for Shelly BLE.advertiseOnce() command beacons (3s broadcast)
   Bluefruit.Scanner.setRxCallback(onBleScanRx);
   Bluefruit.Scanner.restartOnDisconnect(true);
-  Bluefruit.Scanner.setInterval(1600, 160); // 100ms window every 1s (low duty cycle)
+  Bluefruit.Scanner.setInterval(3200, 160); // 100ms window every 2.0s (5% duty cycle, ~0.2mA)
   Bluefruit.Scanner.useActiveScan(false);
   Bluefruit.Scanner.start(0);
 
-  updateBTHomeAdvertising();
+  updateBTHomeAdvertising(millis());
 }
 
 void setup() {
+  // Active-LOW onboard RGB LEDs: brief 200ms green boot blink, then all OFF for 2xAA battery life
+  pinMode(LED_RED, OUTPUT);   digitalWrite(LED_RED, HIGH);
+  pinMode(LED_BLUE, OUTPUT);  digitalWrite(LED_BLUE, HIGH);
+  pinMode(LED_GREEN, OUTPUT); digitalWrite(LED_GREEN, LOW);
+  delay(200);
+  digitalWrite(LED_GREEN, HIGH);
+
   pinMode(PIN_THERM_TX, INPUT);
   pinMode(PIN_BOILER_TX, OUTPUT);
   pinMode(PIN_BOILER_RX, INPUT_PULLUP);
@@ -209,13 +229,16 @@ void loop() {
   uint32_t now = millis();
   mitm.loop(now);
 
-  // Refresh alternating BTHome v2 advertising & GATT status every 2.5 seconds
-  if (now - lastAdvMs >= 2500UL) {
+  // Refresh alternating BTHome v2 advertising & GATT status every 4 seconds
+  if (now - lastAdvMs >= 4000UL) {
     lastAdvMs = now;
-    updateBTHomeAdvertising();
+    updateBTHomeAdvertising(now);
 
     char stat[48];
     otBuildGattStatus(stat, sizeof(stat), mitm);
     otStatChar.write(stat);
   }
+
+  // Yield to FreeRTOS tickless System-ON low-power sleep (GPIO interrupts still wake instantly)
+  delay(5);
 }
