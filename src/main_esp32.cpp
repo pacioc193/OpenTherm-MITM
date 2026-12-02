@@ -15,7 +15,7 @@
   #define BOARD_NAME "esp32dev"
 #endif
 
-static const char* FW_VERSION = "0.3.0";
+static const char* FW_VERSION = "0.4.0-debug";
 
 // ESP32 pin callbacks for portable OpenThermMitm core
 static bool     IRAM_ATTR readThermostatTx()         { return digitalRead(PIN_THERM_TX) != 0; }
@@ -41,6 +41,27 @@ static const char* modeName(MitmMode m) {
   return "mitm";
 }
 
+static const char* dirName(uint8_t d) {
+  if (d == DIR_THERM_TO_ESP)  return "T->E";
+  if (d == DIR_ESP_TO_BOILER) return "E->B";
+  if (d == DIR_BOILER_TO_ESP) return "B->E";
+  return "E->T";
+}
+
+// Instant Serial nerd log on every OpenTherm frame
+static void onSerialLogFrame(const FrameLogEntry& e) {
+  OpenThermFrame f = otDecode(e.raw);
+  Serial.printf("[%8lu ms] %s %-9s ID=%03u (%-9s) val=0x%04X (%.2f) raw=0x%08lX %s%s\n",
+    (unsigned long)e.timeMs,
+    dirName(e.dir),
+    otMsgTypeName(f.type),
+    f.id, otIdName(f.id),
+    f.value, otToFloat(f.value),
+    (unsigned long)e.raw,
+    f.parityOk ? "OK" : "BAD_PARITY",
+    e.modified ? " *MOD*" : "");
+}
+
 static void setupPins() {
   pinMode(PIN_THERM_TX, INPUT);
   pinMode(PIN_BOILER_TX, OUTPUT);
@@ -48,6 +69,7 @@ static void setupPins() {
   pinMode(PIN_THERM_RX, OUTPUT_OPEN_DRAIN);
 
   mitm.mode = MODE_FAKE_BOILER; // Step 1 default: bench emulator
+  mitm.onLogFrame = onSerialLogFrame;
   mitm.start();
 
   attachInterrupt(digitalPinToInterrupt(PIN_THERM_TX), handleThermostatPin, CHANGE);
@@ -116,21 +138,71 @@ static bool updateFromGitHub(String& errOut) {
   return true;
 }
 
+// Live Nerd Debug Console (polls /debug every 500 ms, zero external assets)
 static void onHomePage() {
-  static const char PAGE[] PROGMEM =
-    "<!doctype html><html><body style='font-family:sans-serif;max-width:460px;margin:2rem auto'>"
-    "<h3>OpenTherm-MITM (" BOARD_NAME ")</h3>"
-    "<p><a href='/status'>Status (JSON)</a></p>"
-    "<p><b>Mode:</b> "
-    "<form style='display:inline' method='POST' action='/mode?set=fake'><button>Fake Boiler</button></form> "
-    "<form style='display:inline' method='POST' action='/mode?set=mirror'><button>Mirror</button></form> "
-    "<form style='display:inline' method='POST' action='/mode?set=mitm'><button>MITM</button></form></p>"
-    "<hr><form method='POST' action='/ota/github'>"
-    "<button type='submit' style='padding:8px 14px;font-weight:bold'>Update from GitHub (latest)</button></form>"
-    "<br><form method='POST' action='/ota' enctype='multipart/form-data'>"
-    "<input type='file' name='fw' accept='.bin' required> "
-    "<button type='submit'>Upload .bin</button></form>"
-    "</body></html>";
+  static const char PAGE[] PROGMEM = R"HTML(<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenTherm-MITM Debug</title>
+<style>
+body{background:#11151c;color:#e6edf3;font:13px/1.4 monospace;margin:14px}
+h2{margin:0 0 8px;color:#58a6ff}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+button{background:#21262d;color:#e6edf3;border:1px solid #30363d;padding:5px 10px;border-radius:4px;cursor:pointer;font:inherit}
+button:hover{background:#30363d}
+button.act{background:#1f6feb;border-color:#58a6ff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:6px;margin-bottom:10px}
+.card{background:#161b22;border:1px solid #30363d;padding:7px;border-radius:5px}
+.k{color:#8b949e;font-size:11px}.v{font-size:15px;font-weight:bold}
+table{width:100%;border-collapse:collapse;background:#161b22;margin-bottom:12px}
+th,td{border:1px solid #262c36;padding:4px 6px;text-align:left}
+th{background:#1f242d;color:#8b949e}
+.d0{color:#f0c674}.d1{color:#ff7b72}.d2{color:#56d364}.d3{color:#79c0ff}.bad{color:#ff5555;font-weight:bold}
+</style></head><body>
+<h2>OpenTherm-MITM Live Debug</h2>
+<div class="bar">
+  <button id="bfake" onclick="setMode('fake')">Fake Boiler</button>
+  <button id="bmirror" onclick="setMode('mirror')">Mirror</button>
+  <button id="bmitm" onclick="setMode('mitm')">MITM</button>
+  <button onclick="paused=!paused;this.textContent=paused?'Resume':'Pause'">Pause</button>
+  <form style="display:inline" method="POST" action="/ota/github"><button>OTA GitHub</button></form>
+  <form style="display:inline" method="POST" action="/ota" enctype="multipart/form-data">
+    <input type="file" name="fw" accept=".bin" required style="width:160px"><button>Upload .bin</button>
+  </form>
+</div>
+<div class="grid" id="cards"></div>
+<h3>Data IDs Seen (Cache)</h3>
+<table><thead><tr><th>ID</th><th>Name</th><th>Last Req</th><th>Last Reply</th><th>Count</th><th>Age</th></tr></thead><tbody id="ids"></tbody></table>
+<h3>Live Packet Stream (last 32)</h3>
+<table><thead><tr><th>#</th><th>Time</th><th>Dir</th><th>Type</th><th>ID</th><th>Name</th><th>Hex</th><th>Val (f8.8)</th><th>Parity</th></tr></thead><tbody id="log"></tbody></table>
+<script>
+let paused=false;
+async function setMode(m){await fetch('/mode?set='+m,{method:'POST'});refresh();}
+function dc(d){return d=='T->E'?'d0':d=='E->B'?'d1':d=='B->E'?'d2':'d3';}
+async function refresh(){
+  if(paused) return;
+  try{
+    const r=await fetch('/debug'); const j=await r.json();
+    ['fake','mirror','mitm'].forEach(m=>document.getElementById('b'+m).className=(j.mode===m?'act':''));
+    document.getElementById('cards').innerHTML=[
+      ['Mode / Ver', j.mode+' ('+j.version+')'],
+      ['Flame / CH / DHW', (j.flame?'ON':'off')+' / '+(j.ch?'1':'0')+' / '+(j.dhw?'1':'0')],
+      ['TSet / Boiler', j.tset+' / '+j.boiler_t+' C'],
+      ['Return / DHW', j.return_t+' / '+j.dhw_t+' C'],
+      ['Mod / Press', j.mod+'% / '+j.bar+' bar'],
+      ['Frames T / B', j.therm_frames+' / '+j.boil_frames],
+      ['Edges T / B', j.therm_edges+' / '+j.boil_edges],
+      ['RSSI / Up', j.rssi+' dBm / '+j.uptime_s+'s']
+    ].map(x=>'<div class="card"><div class="k">'+x[0]+'</div><div class="v">'+x[1]+'</div></div>').join('');
+    document.getElementById('ids').innerHTML=j.ids.map(x=>
+      '<tr><td>'+x.id+'</td><td>'+x.name+'</td><td>'+x.req+'</td><td>'+x.rep+'</td><td>'+x.cnt+'</td><td>'+x.age_s+'s</td></tr>'
+    ).join('');
+    document.getElementById('log').innerHTML=j.log.map(x=>
+      '<tr class="'+dc(x.dir)+'"><td>'+x.seq+'</td><td>'+x.ms+'</td><td>'+x.dir+(x.mod?'*':'')+'</td><td>'+x.type+'</td><td>'+x.id+'</td><td>'+x.name+'</td><td>'+x.raw+'</td><td>'+x.val+' ('+x.f88+')</td><td class="'+(x.ok?'':'bad')+'">'+(x.ok?'OK':'BAD')+'</td></tr>'
+    ).join('');
+  }catch(e){}
+}
+refresh(); setInterval(refresh,500);
+</script></body></html>)HTML";
   server.send_P(200, "text/html", PAGE);
 }
 
@@ -142,6 +214,7 @@ static void onStatus() {
     "\"ch\":%s,\"dhw\":%s,\"flame\":%s,\"tset\":%.1f,\"boiler_t\":%.1f,\"return_t\":%.1f,"
     "\"dhw_t\":%.1f,\"mod\":%.0f,\"bar\":%.2f,\"cmd_active\":%s,"
     "\"therm_frames\":%lu,\"boil_frames\":%lu,"
+    "\"therm_edges\":%lu,\"boil_edges\":%lu,"
     "\"last_therm\":\"0x%08lX\",\"last_boil\":\"0x%08lX\"}",
     FW_VERSION, BOARD_NAME, modeName(mitm.mode),
     (unsigned long)(millis() / 1000UL), WiFi.RSSI(),
@@ -149,8 +222,66 @@ static void onStatus() {
     c.tSet, c.boilerTemp, c.returnTemp, c.dhwTemp, c.modulation, c.pressure,
     mitm.cmd.active ? "true" : "false",
     (unsigned long)mitm.thermRx.frameCount, (unsigned long)mitm.boilerRx.frameCount,
+    (unsigned long)mitm.thermostatEdges, (unsigned long)mitm.boilerEdges,
     (unsigned long)c.lastThermFrame, (unsigned long)c.lastBoilFrame);
   server.send(200, "application/json", json);
+}
+
+// Full nerd JSON: cache + all seen Data IDs + last 32 frames (newest first)
+static void onDebug() {
+  const BoilerCache& c = mitm.cache;
+  uint32_t nowMs = millis();
+  String out;
+  out.reserve(4096);
+
+  char hdr[420];
+  snprintf(hdr, sizeof(hdr),
+    "{\"version\":\"%s\",\"mode\":\"%s\",\"uptime_s\":%lu,\"rssi\":%d,"
+    "\"ch\":%s,\"dhw\":%s,\"flame\":%s,\"tset\":%.1f,\"boiler_t\":%.1f,\"return_t\":%.1f,"
+    "\"dhw_t\":%.1f,\"mod\":%.0f,\"bar\":%.2f,"
+    "\"therm_frames\":%lu,\"boil_frames\":%lu,\"therm_edges\":%lu,\"boil_edges\":%lu,\"ids\":[",
+    FW_VERSION, modeName(mitm.mode), (unsigned long)(nowMs / 1000UL), WiFi.RSSI(),
+    c.chActive ? "true" : "false", c.dhwActive ? "true" : "false", c.flameOn ? "true" : "false",
+    c.tSet, c.boilerTemp, c.returnTemp, c.dhwTemp, c.modulation, c.pressure,
+    (unsigned long)mitm.thermRx.frameCount, (unsigned long)mitm.boilerRx.frameCount,
+    (unsigned long)mitm.thermostatEdges, (unsigned long)mitm.boilerEdges);
+  out += hdr;
+
+  bool first = true;
+  for (int i = 0; i < OpenThermMitm::MAX_IDS; i++) {
+    const IdEntry& ent = mitm.idTable[i];
+    if (!ent.used) continue;
+    char row[140];
+    snprintf(row, sizeof(row),
+      "%s{\"id\":%u,\"name\":\"%s\",\"req\":\"0x%08lX\",\"rep\":\"0x%08lX\",\"cnt\":%lu,\"age_s\":%.1f}",
+      first ? "" : ",", ent.id, otIdName(ent.id),
+      (unsigned long)ent.reqRaw, (unsigned long)ent.repRaw,
+      (unsigned long)ent.count, (nowMs - ent.lastMs) / 1000.0f);
+    out += row;
+    first = false;
+  }
+
+  out += "],\"log\":[";
+  uint32_t total = mitm.logSeq;
+  uint32_t count = total < OpenThermMitm::LOG_SIZE ? total : OpenThermMitm::LOG_SIZE;
+  first = true;
+  for (uint32_t k = 0; k < count; k++) {
+    uint32_t seq = total - k; // Newest first
+    const FrameLogEntry& e = mitm.logBuf[(seq - 1) % OpenThermMitm::LOG_SIZE];
+    OpenThermFrame f = otDecode(e.raw);
+    char row[180];
+    snprintf(row, sizeof(row),
+      "%s{\"seq\":%lu,\"ms\":%lu,\"dir\":\"%s\",\"mod\":%s,\"type\":\"%s\",\"id\":%u,\"name\":\"%s\","
+      "\"raw\":\"0x%08lX\",\"val\":\"0x%04X\",\"f88\":%.2f,\"ok\":%s}",
+      first ? "" : ",",
+      (unsigned long)e.seq, (unsigned long)e.timeMs, dirName(e.dir), e.modified ? "true" : "false",
+      otMsgTypeName(f.type), f.id, otIdName(f.id),
+      (unsigned long)e.raw, f.value, otToFloat(f.value), f.parityOk ? "true" : "false");
+    out += row;
+    first = false;
+  }
+  out += "]}";
+  server.send(200, "application/json", out);
 }
 
 static void onMode() {
@@ -162,7 +293,6 @@ static void onMode() {
   server.send(200, "application/json", String("{\"mode\":\"") + modeName(mitm.mode) + "\"}");
 }
 
-// Endpoint ready for Shelly script comandaCaldaia(): /ot?ch=1&tset=48.5&wd=300
 static void onOtCommand() {
   bool chOn   = server.arg("ch") == "1" || server.arg("ch") == "true";
   float tset  = server.hasArg("tset") ? server.arg("tset").toFloat() : 45.0f;
@@ -225,6 +355,7 @@ void setup() {
 
   server.on("/", HTTP_GET, onHomePage);
   server.on("/status", HTTP_GET, onStatus);
+  server.on("/debug", HTTP_GET, onDebug);
   server.on("/mode", HTTP_POST, onMode);
   server.on("/ot", HTTP_GET, onOtCommand);
   server.on("/reboot", HTTP_POST, onReboot);

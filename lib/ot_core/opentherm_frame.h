@@ -76,3 +76,40 @@ static inline uint16_t otFromFloat(float v) {
   int32_t fixed = (int32_t)(v * 256.0f + (v >= 0 ? 0.5f : -0.5f));
   return (uint16_t)(int16_t)fixed;
 }
+
+static inline const char* otMsgTypeName(uint8_t t) {
+  switch (t) {
+    case OT_MSG_READ_DATA:       return "READ";
+    case OT_MSG_WRITE_DATA:      return "WRITE";
+    case OT_MSG_INVALID_DATA:    return "INV_DATA";
+    case OT_MSG_READ_ACK:        return "READ_ACK";
+    case OT_MSG_WRITE_ACK:       return "WRITE_ACK";
+    case OT_MSG_DATA_INVALID:    return "DATA_INV";
+    case OT_MSG_UNKNOWN_DATA_ID: return "UNK_ID";
+    default:                     return "OTHER";
+  }
+}
+
+static inline const char* otIdName(uint8_t id) {
+  switch (id) {
+    case OT_ID_STATUS:          return "Status";
+    case OT_ID_TSET:            return "TSet";
+    case OT_ID_MASTER_CONFIG:   return "MasterCfg";
+    case OT_ID_SLAVE_CONFIG:    return "SlaveCfg";
+    case OT_ID_FAULT_FLAGS:     return "Fault";
+    case OT_ID_MAX_REL_MOD:     return "MaxMod";
+    case OT_ID_ROOM_SETPOINT:   return "RoomSet";
+    case OT_ID_REL_MOD_LEVEL:   return "Mod%";
+    case OT_ID_CH_PRESSURE:     return "Bar";
+    case OT_ID_ROOM_TEMP:       return "RoomT";
+    case OT_ID_BOILER_TEMP:     return "BoilerT";
+    case OT_ID_DHW_TEMP:        return "DhwT";
+    case OT_ID_OUTSIDE_TEMP:    return "OutT";
+    case OT_ID_RETURN_TEMP:     return "ReturnT";
+    case OT_ID_DHW_BOUNDS:      return "DhwBounds";
+    case OT_ID_CH_BOUNDS:       return "ChBounds";
+    case OT_ID_DHW_SETPOINT:    return "DhwSet";
+    case OT_ID_MAX_CH_SETPOINT: return "MaxChSet";
+    default:                    return "Custom";
+  }
+}
