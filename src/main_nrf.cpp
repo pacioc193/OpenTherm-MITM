@@ -440,11 +440,11 @@ static void buildPowerReport(char* out, size_t maxLen, uint32_t nowMs) {
   uint64_t pwmUs = (uint64_t)pwrPwmTxCnt * 34000ULL;
   if (pwmUs > upUs) pwmUs = upUs;
 
-  // nRF52840 PS v1.1 (3.0V, DC-DC ON): base=12uA, cpu=3300uA, pwm+hfint=400uA, scan 1.8%=83uA
+  // nRF52840 PS v1.1 (3.0V, DC-DC ON): base=12uA, cpu=3300uA, pwm+hfint=400uA, scan 0.56%=26uA
   uint32_t uaBase = 12;
   uint32_t uaCpu  = (uint32_t)((3300ULL * cpuUs) / upUs);
   uint32_t uaPwm  = (uint32_t)((400ULL * pwmUs) / upUs);
-  uint32_t uaScan = 83;
+  uint32_t uaScan = 26;
   uint32_t uaAdv  = Bluefruit.connected() ? 35 : 10;
   uint32_t estUa  = uaBase + uaCpu + uaPwm + uaScan + uaAdv;
   uint32_t months = (estUa > 0) ? (2500000UL / (estUa * 720UL)) : 99UL; // 2xAA 2500 mAh
@@ -479,18 +479,61 @@ static inline void feedWatchdog() {
   NRF_WDT->RR[0] = WDT_RR_RR_Reload;
 }
 
-static void updateBTHomeAdvertising(uint32_t nowMs) {
+struct BthomeSnap {
+  bool    valid      = false;
+  bool    ch         = false;
+  bool    dhw        = false;
+  bool    flame      = false;
+  bool    fault      = false;
+  uint8_t faultCode  = 0;
+  float   pressure   = 0.0f;
+  float   modulation = 0.0f;
+  float   boilerT    = 0.0f;
+  float   returnT    = 0.0f;
+  float   dhwT       = 0.0f;
+  float   roomT      = 0.0f;
+  float   tSet       = 0.0f;
+};
+static BthomeSnap lastSnap;
+static uint32_t   lastForceAdvMs = 0;
+static bool       lastSentTemps  = false;
+
+static inline bool diffGe(float a, float b, float thr) {
+  float d = a - b;
+  return (d < 0.0f ? -d : d) >= thr;
+}
+
+static void updateBTHomeAdvertising(uint32_t nowMs, int8_t forceType = -1) {
   if (Bluefruit.connected()) return; // Never mutate advertising while peripheral slot is connected
 
   uint8_t svcData[28];
-  // 16-bit Service Data UUID 0xFCD2 (little-endian: 0xD2, 0xFC) + alternating BTHome v2 payload
+  // 16-bit Service Data UUID 0xFCD2 (little-endian: 0xD2, 0xFC) + alternating/event BTHome v2 payload
   svcData[0] = 0xD2;
   svcData[1] = 0xFC;
   ++bthomePacketId;
-  bool isTemps = (bthomePacketId & 1U) == 0;
+  bool isTemps = (forceType == 0) ? true : (forceType == 1 ? false : !lastSentTemps);
+  lastSentTemps = isTemps;
+
   size_t n = isTemps
       ? buildBTHomeTemps(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache)
       : buildBTHomeBoiler(svcData + 2, sizeof(svcData) - 2, bthomePacketId, getCachedBatteryPct(nowMs), mitm.cache);
+
+  lastSnap.valid = true;
+  if (isTemps) {
+    lastSnap.boilerT = mitm.cache.boilerTemp;
+    lastSnap.returnT = mitm.cache.returnTemp;
+    lastSnap.dhwT    = mitm.cache.dhwTemp;
+    lastSnap.roomT   = mitm.cache.roomTemp;
+    lastSnap.tSet    = mitm.cache.tSet;
+  } else {
+    lastSnap.ch         = mitm.cache.chActive;
+    lastSnap.dhw        = mitm.cache.dhwActive;
+    lastSnap.flame      = mitm.cache.flameOn;
+    lastSnap.fault      = mitm.cache.fault;
+    lastSnap.faultCode  = mitm.cache.faultCode;
+    lastSnap.pressure   = mitm.cache.pressure;
+    lastSnap.modulation = mitm.cache.modulation;
+  }
 
   if (Bluefruit.Advertising.isRunning()) {
     Bluefruit.Advertising.stop();
@@ -514,6 +557,27 @@ static void updateBTHomeAdvertising(uint32_t nowMs) {
     delay(25);
     Bluefruit.Advertising.start(0);
   }
+}
+
+static int8_t checkBthomeChange(uint32_t nowMs) {
+  if (!lastSnap.valid) return -1;
+  bool boilChg = (mitm.cache.flameOn != lastSnap.flame) ||
+                 (mitm.cache.chActive != lastSnap.ch) ||
+                 (mitm.cache.dhwActive != lastSnap.dhw) ||
+                 (mitm.cache.fault != lastSnap.fault) ||
+                 (mitm.cache.faultCode != lastSnap.faultCode) ||
+                 diffGe(mitm.cache.pressure, lastSnap.pressure, 0.10f) ||
+                 diffGe(mitm.cache.modulation, lastSnap.modulation, 5.0f);
+  if (boilChg && (nowMs - lastForceAdvMs >= 1500UL)) return 1;
+
+  bool tempChg = diffGe(mitm.cache.boilerTemp, lastSnap.boilerT, 0.25f) ||
+                 diffGe(mitm.cache.returnTemp, lastSnap.returnT, 0.25f) ||
+                 diffGe(mitm.cache.dhwTemp, lastSnap.dhwT, 0.25f) ||
+                 diffGe(mitm.cache.roomTemp, lastSnap.roomT, 0.25f) ||
+                 diffGe(mitm.cache.tSet, lastSnap.tSet, 0.25f);
+  if (tempChg && (nowMs - lastForceAdvMs >= 2000UL)) return 0;
+
+  return -1;
 }
 
 static void setupBle() {
@@ -540,10 +604,10 @@ static void setupBle() {
   otStatChar.setMaxLen(96);
   otStatChar.begin();
 
-  // Passive low-power scanner for Shelly BLE.advertiseOnce() command beacons (3s broadcast)
+  // Passive ultra-low-power scanner for Shelly 3x BLE.advertiseOnce() burst (~9.5s)
   Bluefruit.Scanner.setRxCallback(onBleScanRx);
   Bluefruit.Scanner.restartOnDisconnect(true);
-  Bluefruit.Scanner.setInterval(4000, 72); // 45ms window every 2.5s (1.8% duty cycle, ~83 uA)
+  Bluefruit.Scanner.setInterval(12800, 72); // 45ms window every 8.0s (0.56% duty cycle, ~26 uA)
   Bluefruit.Scanner.useActiveScan(false);
   Bluefruit.Scanner.start(0);
 
@@ -649,25 +713,32 @@ void loop() {
   // 3) Process OpenTherm frames & MITM / Fake Boiler / Scanner state machine
   mitm.loop(now);
 
-  // 4) Self-healing advertising recovery & periodic 15s BTHome v2 refresh (30s full TEMPS+BOILER pair)
+  // 4) Self-healing advertising, instant event-driven BTHome push & 30s heartbeat
   if (!Bluefruit.connected() && !Bluefruit.Advertising.isRunning()) {
     lastAdvMs = now;
-    updateBTHomeAdvertising(now);
-  } else if (now - lastAdvMs >= 15000UL) {
-    lastAdvMs = now;
-    if (!Bluefruit.connected()) {
-      updateBTHomeAdvertising(now);
+    updateBTHomeAdvertising(now, -1);
+  } else {
+    int8_t chg = Bluefruit.connected() ? -1 : checkBthomeChange(now);
+    if (chg >= 0) {
+      lastForceAdvMs = now;
+      lastAdvMs = now;
+      updateBTHomeAdvertising(now, chg);
+    } else if (now - lastAdvMs >= 30000UL) {
+      lastAdvMs = now;
+      if (!Bluefruit.connected()) {
+        updateBTHomeAdvertising(now, -1);
+      }
+      char stat[48];
+      otBuildGattStatus(stat, sizeof(stat), mitm);
+      otStatChar.write(stat);
     }
-    char stat[48];
-    otBuildGattStatus(stat, sizeof(stat), mitm);
-    otStatChar.write(stat);
   }
 
   // 5) Event-driven FreeRTOS tickless sleep (GPIOTE PORT ISR / BLE commands wake immediately)
-  uint32_t nextAdvIn = (now - lastAdvMs >= 15000UL) ? 0UL : (15000UL - (now - lastAdvMs));
+  uint32_t nextAdvIn = (now - lastAdvMs >= 30000UL) ? 0UL : (30000UL - (now - lastAdvMs));
   uint32_t sleepMs = (mitm.scanActive || mitm.extraWaiting || mitm.pendingReset || mitm.pendingProbeId >= 0)
       ? 20UL
-      : (nextAdvIn > 15000UL ? 15000UL : nextAdvIn);
+      : (nextAdvIn > 30000UL ? 30000UL : nextAdvIn);
 
   if (sleepMs > 0 &&
       !mitm.thermRx.frameReady && !mitm.boilerRx.frameReady &&

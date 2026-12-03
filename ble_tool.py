@@ -198,7 +198,7 @@ async def run_gatt_cmd(mode_str, ch_str, tset_str, wd_str):
         print(f"[GATT] Status: {raw.decode('utf-8', errors='replace')}")
 
 
-def run_beacon_tx(mode_str, ch_str, tset_str, max_mod_str, wd_str, duration_s=8.0):
+def run_beacon_tx(mode_str, ch_str, tset_str, max_mod_str, wd_str, duration_s=10.5):
     if mode_str not in MODE_MAP:
         print("Invalid mode. Use: fake | mirror | mitm | keep")
         sys.exit(1)
