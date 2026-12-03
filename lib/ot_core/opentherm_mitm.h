@@ -46,6 +46,8 @@ struct OpenThermPins {
   void     (*writeThermostatRx)(bool level); // open-drain: true = release, false = pull low
   uint32_t (*microsNow)();
   void     (*delayUs)(uint32_t us);
+  void     (*sendBoilerTx)(uint32_t frame32, bool idleHigh, bool invert);
+  void     (*sendThermostatRx)(uint32_t frame32, bool idleHigh, bool invert);
 };
 
 struct BoilerCache {
@@ -158,7 +160,24 @@ struct OpenThermMitm {
     pins.writeThermostatRx(thermRxIdleHigh);
   }
 
+  void txBoiler(uint32_t frame32) {
+    if (pins.sendBoilerTx) {
+      pins.sendBoilerTx(frame32, boilerTxIdleHi, thermTxInvert);
+    } else {
+      otSendManchester(frame32, boilerTxIdleHi, thermTxInvert, pins.writeBoilerTx, pins.delayUs);
+    }
+  }
+
+  void txThermostat(uint32_t frame32) {
+    if (pins.sendThermostatRx) {
+      pins.sendThermostatRx(frame32, thermRxIdleHigh, boilerRxInvert);
+    } else {
+      otSendManchester(frame32, thermRxIdleHigh, boilerRxInvert, pins.writeThermostatRx, pins.delayUs);
+    }
+  }
+
   void setMode(MitmMode m) {
+    if (m == mode) return;
     mode = m;
     thermRx.reset();
     boilerRx.reset();
@@ -332,9 +351,10 @@ struct OpenThermMitm {
       case OT_ID_REL_MOD_LEVEL: cache.modulation = otToFloat(rep.value); break;
       case OT_ID_CH_PRESSURE:   cache.pressure   = otToFloat(rep.value); break;
       case OT_ID_DHW_FLOW:      cache.dhwFlow    = otToFloat(rep.value); break;
-      case OT_ID_BOILER_TEMP:   cache.boilerTemp = otToFloat(rep.value); break;
-      case OT_ID_DHW_TEMP:      cache.dhwTemp    = otToFloat(rep.value); break;
-      case OT_ID_RETURN_TEMP:   cache.returnTemp = otToFloat(rep.value); break;
+      case OT_ID_BOILER_TEMP:   cache.boilerTemp  = otToFloat(rep.value); break;
+      case OT_ID_DHW_TEMP:      cache.dhwTemp     = otToFloat(rep.value); break;
+      case OT_ID_OUTSIDE_TEMP:  cache.outsideTemp = otToFloat(rep.value); break;
+      case OT_ID_RETURN_TEMP:   cache.returnTemp  = otToFloat(rep.value); break;
       case OT_ID_EXHAUST_TEMP:  cache.exhaustTemp = (int16_t)rep.value; break;
       case OT_ID_MAX_CAP_MIN_MOD:
         cache.maxKw     = (uint8_t)((rep.value >> 8) & 0xFF);
@@ -344,6 +364,19 @@ struct OpenThermMitm {
       case OT_ID_BURNER_STARTS: cache.burnerStarts = rep.value; break;
       case OT_ID_BURNER_HOURS:  cache.burnerHours  = rep.value; break;
       case OT_ID_FAULT_FLAGS:   cache.faultCode    = (uint8_t)(rep.value & 0xFF); break;
+      default: break;
+    }
+  }
+
+  void updateCacheFromThermostat(const OpenThermFrame& req) {
+    if (!req.parityOk || req.type != OT_MSG_WRITE_DATA) return;
+    switch (req.id) {
+      case OT_ID_TSET:            cache.tSet          = otToFloat(req.value); break;
+      case OT_ID_MAX_REL_MOD:     cache.maxModulation = otToFloat(req.value); break;
+      case OT_ID_ROOM_SETPOINT:   cache.roomSetpoint  = otToFloat(req.value); break;
+      case OT_ID_ROOM_TEMP:       cache.roomTemp      = otToFloat(req.value); break;
+      case OT_ID_DHW_SETPOINT:    cache.dhwSetpoint   = otToFloat(req.value); break;
+      case OT_ID_MAX_CH_SETPOINT: cache.maxChSetpoint = otToFloat(req.value); break;
       default: break;
     }
   }
@@ -365,8 +398,9 @@ struct OpenThermMitm {
         uint32_t reply = buildFakeBoilerReply(req);
         cache.lastBoilFrame = reply;
         recordFrame(DIR_ESP_TO_THERM, reply, nowMs + 30);
-        otSendManchester(reply, thermRxIdleHigh, boilerRxInvert,
-                         pins.writeThermostatRx, pins.delayUs);
+        txThermostat(reply);
+      } else if (mode == MODE_MIRROR) {
+        updateCacheFromThermostat(req);
       } else if (mode == MODE_MITM) {
         uint32_t outFrame = rawReq;
         bool mod = false;
@@ -391,12 +425,12 @@ struct OpenThermMitm {
             mod = (outFrame != rawReq);
           }
         }
+        updateCacheFromThermostat(mod ? otDecode(outFrame) : req);
         recordFrame(DIR_ESP_TO_BOILER, outFrame, nowMs, mod);
         boilerRx.reset();
         extraWaiting = false;
         lastBoilerTxMs = nowMs;
-        otSendManchester(outFrame, boilerTxIdleHi, thermTxInvert,
-                         pins.writeBoilerTx, pins.delayUs);
+        txBoiler(outFrame);
       }
     }
 
@@ -419,8 +453,7 @@ struct OpenThermMitm {
         extraWaiting = false; // Consumed by ESP32 extra probe/reset, do not forward to thermostat
       } else if (mode == MODE_MITM && rep.parityOk) {
         recordFrame(DIR_ESP_TO_THERM, rawRep, nowMs);
-        otSendManchester(rawRep, thermRxIdleHigh, boilerRxInvert,
-                         pins.writeThermostatRx, pins.delayUs);
+        txThermostat(rawRep);
       }
     }
 
@@ -454,8 +487,7 @@ struct OpenThermMitm {
         boilerRx.reset();
         extraWaiting = true;
         lastBoilerTxMs = nowMs;
-        otSendManchester(extraFrame, boilerTxIdleHi, thermTxInvert,
-                         pins.writeBoilerTx, pins.delayUs);
+        txBoiler(extraFrame);
       }
     }
 
@@ -473,8 +505,7 @@ struct OpenThermMitm {
       } else if (scanNextId <= 127 && (scanSentMs == 0 || nowMs - scanSentMs >= 180UL)) {
         uint32_t probe = otEncode(OT_MSG_READ_DATA, scanNextId, 0x0000);
         boilerRx.reset();
-        otSendManchester(probe, boilerTxIdleHi, thermTxInvert,
-                         pins.writeBoilerTx, pins.delayUs);
+        txBoiler(probe);
         scanWaiting = true;
         scanSentMs  = nowMs;
       }

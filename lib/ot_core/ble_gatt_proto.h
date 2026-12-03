@@ -9,9 +9,9 @@
 
 // Portable BLE GATT protocol shared between ESP32 and XIAO nRF52840.
 // Standard 128-bit UUID strings (for ESP32 BLE & Python bleak):
-static const char* OT_GATT_SVC_UUID_STR  = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
-static const char* OT_GATT_CMD_UUID_STR  = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
-static const char* OT_GATT_STAT_UUID_STR = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+__attribute__((unused)) static const char* OT_GATT_SVC_UUID_STR  = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+__attribute__((unused)) static const char* OT_GATT_CMD_UUID_STR  = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+__attribute__((unused)) static const char* OT_GATT_STAT_UUID_STR = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
 
 // Little-endian 128-bit UUID bytes (for Adafruit Bluefruit on nRF52840):
 static const uint8_t OT_GATT_SVC_UUID_LE[16]  = {0x9e,0xca,0xdc,0x24,0x0e,0xe5,0xa9,0xe0,0x93,0xf3,0xa3,0xb5,0x01,0x00,0x40,0x6e};

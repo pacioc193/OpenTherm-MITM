@@ -7,17 +7,102 @@
 #include "ble_gatt_proto.h"
 #include "ble_cmd_beacon.h"
 
-// Seeed Studio XIAO nRF52840 entry point (Steps 2, 5, 6):
+// Seeed Studio XIAO nRF52840 ultra-low-power entry point:
 // - Reuses 100% of lib/ot_core (Fake Boiler / Mirror / MITM)
-// - Step 5: BTHome v2 BLE advertising (UUID 0xFCD2) for Shelly BLU Gateway Gen3
-// - Step 6: Custom BLE GATT service for remote commands (ch, tset, mode, watchdog)
+// - GPIOTE PORT (PIN_CNF.SENSE, ~0.5 uA) instead of attachInterrupt (GPIOTE IN, ~450 uA)
+// - Direct NRF_P0->IN/OUTSET/OUTCLR/DIRSET/DIRCLR registers (~31 ns pin I/O)
+// - Onboard QSPI flash (P25Q16H) put into Deep Power-Down (0xB9) at boot (~20 uA saved)
+// - Hardware 32.768 kHz RTC2 with monotonic wrap tracking for Manchester RX & SAADC timeout
+// - Thread-safe deferred BLE beacon & GATT command handling (zero cross-task race)
+// - Event-driven FreeRTOS tickless sleep via ulTaskNotifyTake (replaces 200 Hz polling)
+// - 300s hardware WDT (safe across 180s BLE DFU OTA)
+
+// Direct nRF52840 Port 0 bit numbers matching D0..D3 in pins.h (verified in XIAO variant.cpp)
+static constexpr uint8_t P0_THERM_TX  = 2;  // D0 -> P0.02
+static constexpr uint8_t P0_BOILER_TX = 3;  // D1 -> P0.03
+static constexpr uint8_t P0_THERM_RX  = 28; // D2 -> P0.28
+static constexpr uint8_t P0_BOILER_RX = 29; // D3 -> P0.29
+
+static constexpr uint32_t MASK_THERM_TX  = (1UL << P0_THERM_TX);
+static constexpr uint32_t MASK_BOILER_TX = (1UL << P0_BOILER_TX);
+static constexpr uint32_t MASK_THERM_RX  = (1UL << P0_THERM_RX);
+static constexpr uint32_t MASK_BOILER_RX = (1UL << P0_BOILER_RX);
+
+static_assert(PIN_THERM_TX == D0 && PIN_BOILER_TX == D1 && PIN_THERM_RX == D2 && PIN_BOILER_RX == D3,
+              "P0_* pin constants in main_nrf.cpp must stay aligned with pins.h D0..D3");
 
 static BLEDfu            bledfu;
 static BLEService        otService(OT_GATT_SVC_UUID_LE);
 static BLECharacteristic otCmdChar(OT_GATT_CMD_UUID_LE);
 static BLECharacteristic otStatChar(OT_GATT_STAT_UUID_LE);
 
-// Read internal VDD voltage (2xAA on 3V3 pin) via nRF52840 SAADC (timeout-safe, no external wires)
+static TaskHandle_t loopTaskHandle = nullptr;
+
+// Hardware 32.768 kHz RTC2 (free on nRF52840: SoftDevice=RTC0, FreeRTOS=RTC1).
+// Gives 30.5 us resolution at 0.1 uA and NEVER stops during FreeRTOS tickless sleep.
+static void setupRtc2Micros() {
+  NRF_RTC2->TASKS_STOP  = 1;
+  NRF_RTC2->TASKS_CLEAR = 1;
+  NRF_RTC2->PRESCALER   = 0; // 32768 Hz -> 30.517578 us / tick
+  NRF_RTC2->TASKS_START = 1;
+}
+
+// Monotonic 32-bit microsecond clock with 24-bit RTC2 wrap tracking (zero 512s glitch).
+// Called strictly from GPIOTE_IRQHandler (single-context, lock-free).
+static uint32_t microsNow() {
+  static uint32_t rtcLastCnt    = 0;
+  static uint64_t rtcTotalTicks = 0;
+
+  uint32_t cnt   = NRF_RTC2->COUNTER & 0xFFFFFFUL;
+  uint32_t delta = (cnt - rtcLastCnt) & 0xFFFFFFUL;
+  rtcLastCnt = cnt;
+  rtcTotalTicks += delta;
+  return (uint32_t)((rtcTotalTicks * 15625ULL) >> 9);
+}
+
+// Put onboard P25Q16H QSPI flash into Deep Power-Down (0xB9) to save ~20 uA standby current.
+static void sleepQspiFlash() {
+  constexpr uint8_t P0_QSPI_DI   = 20;
+  constexpr uint8_t P0_QSPI_SCK  = 21;
+  constexpr uint8_t P0_QSPI_WP   = 22;
+  constexpr uint8_t P0_QSPI_HOLD = 23;
+  constexpr uint8_t P0_QSPI_DO   = 24;
+  constexpr uint8_t P0_QSPI_CSN  = 25;
+
+  const uint32_t outMask = (1UL << P0_QSPI_DI) | (1UL << P0_QSPI_SCK) |
+                           (1UL << P0_QSPI_WP) | (1UL << P0_QSPI_HOLD) | (1UL << P0_QSPI_CSN);
+  NRF_P0->PIN_CNF[P0_QSPI_DO] = (GPIO_PIN_CNF_DIR_Input << GPIO_PIN_CNF_DIR_Pos) |
+                                (GPIO_PIN_CNF_INPUT_Disconnect << GPIO_PIN_CNF_INPUT_Pos);
+  NRF_P0->OUTSET = (1UL << P0_QSPI_WP) | (1UL << P0_QSPI_HOLD) | (1UL << P0_QSPI_CSN);
+  NRF_P0->OUTCLR = (1UL << P0_QSPI_SCK) | (1UL << P0_QSPI_DI);
+  NRF_P0->DIRSET = outMask;
+  delayMicroseconds(5);
+
+  // Assert CSN low and clock out 0xB9 (Deep Power-Down) MSB-first
+  NRF_P0->OUTCLR = (1UL << P0_QSPI_CSN);
+  delayMicroseconds(1);
+  uint8_t cmd = 0xB9;
+  for (int bit = 7; bit >= 0; bit--) {
+    if ((cmd >> bit) & 1U) NRF_P0->OUTSET = (1UL << P0_QSPI_DI);
+    else                   NRF_P0->OUTCLR = (1UL << P0_QSPI_DI);
+    delayMicroseconds(1);
+    NRF_P0->OUTSET = (1UL << P0_QSPI_SCK);
+    delayMicroseconds(1);
+    NRF_P0->OUTCLR = (1UL << P0_QSPI_SCK);
+  }
+  NRF_P0->OUTSET = (1UL << P0_QSPI_CSN);
+  delayMicroseconds(10);
+
+  // Disconnect unused QSPI data/clock pins while keeping CSN driven HIGH
+  const uint8_t unusedPins[] = {P0_QSPI_DI, P0_QSPI_SCK, P0_QSPI_WP, P0_QSPI_HOLD, P0_QSPI_DO};
+  for (uint8_t p : unusedPins) {
+    NRF_P0->DIRCLR     = (1UL << p);
+    NRF_P0->PIN_CNF[p] = (GPIO_PIN_CNF_DIR_Input << GPIO_PIN_CNF_DIR_Pos) |
+                         (GPIO_PIN_CNF_INPUT_Disconnect << GPIO_PIN_CNF_INPUT_Pos);
+  }
+}
+
+// Read internal VDD voltage (2xAA on 3V3 pin) via nRF52840 SAADC (Errata 86 clean shutdown).
 static uint8_t readVddBatteryPct() {
   static volatile int16_t raw = 0;
   raw = 0;
@@ -37,51 +122,210 @@ static uint8_t readVddBatteryPct() {
   NRF_SAADC->RESULT.MAXCNT = 1;
   NRF_SAADC->ENABLE = SAADC_ENABLE_ENABLE_Enabled;
 
-  uint32_t t0 = micros();
+  // ~4 ms timeout in 32.768 kHz RTC2 ticks (131 * 30.5 us = 4.0 ms)
+  uint32_t t0 = NRF_RTC2->COUNTER & 0xFFFFFFUL;
   NRF_SAADC->EVENTS_STARTED = 0;
   NRF_SAADC->TASKS_START = 1;
-  while (!NRF_SAADC->EVENTS_STARTED && (micros() - t0 < 2000UL)) {}
+  while (!NRF_SAADC->EVENTS_STARTED && (((NRF_RTC2->COUNTER - t0) & 0xFFFFFFUL) < 131UL)) {}
+
+  t0 = NRF_RTC2->COUNTER & 0xFFFFFFUL;
   NRF_SAADC->EVENTS_END = 0;
   NRF_SAADC->TASKS_SAMPLE = 1;
-  while (!NRF_SAADC->EVENTS_END && (micros() - t0 < 4000UL)) {}
+  while (!NRF_SAADC->EVENTS_END && (((NRF_RTC2->COUNTER - t0) & 0xFFFFFFUL) < 131UL)) {}
+
+  // Errata 86: wait for EVENTS_STOPPED before disabling SAADC to prevent ~200 uA leak
+  t0 = NRF_RTC2->COUNTER & 0xFFFFFFUL;
+  NRF_SAADC->EVENTS_STOPPED = 0;
   NRF_SAADC->TASKS_STOP = 1;
+  while (!NRF_SAADC->EVENTS_STOPPED && (((NRF_RTC2->COUNTER - t0) & 0xFFFFFFUL) < 131UL)) {}
   NRF_SAADC->ENABLE = SAADC_ENABLE_ENABLE_Disabled;
 
-  // 10-bit, 0.6V ref, 1/6 gain => full scale 3.6V -> mV = raw * 3600 / 1024
-  int32_t mv = ((int32_t)raw * 3600L) / 1024L;
-  if (mv <= 2000) return 0;
+  int32_t sample = (raw < 0) ? 0 : (int32_t)raw;
+  // 10-bit, 0.6V ref, 1/6 gain => full scale 3.6V -> mV = sample * 3600 / 1024
+  int32_t mv = (sample * 3600L) / 1024L;
+  if (mv <= 2100) return 0;
   if (mv >= 3000) return 100;
-  return (uint8_t)(((mv - 2000L) * 100L) / 1000L);
+  return (uint8_t)(((mv - 2100L) * 100L) / 900L);
 }
 
-// nRF52840 pin callbacks (only these 6 lines differ from ESP32!)
-static bool     readThermostatTx()         { return digitalRead(PIN_THERM_TX) != 0; }
-static void     writeBoilerTx(bool high)   { digitalWrite(PIN_BOILER_TX, high ? HIGH : LOW); }
-static bool     readBoilerRx()             { return digitalRead(PIN_BOILER_RX) != 0; }
-static void     writeThermostatRx(bool hi) {
-  // Open-drain emulation on nRF52: INPUT = release (392 pull-up pulls high), OUTPUT LOW = pull low
-  if (hi) { pinMode(PIN_THERM_RX, INPUT); }
-  else    { pinMode(PIN_THERM_RX, OUTPUT); digitalWrite(PIN_THERM_RX, LOW); }
+// Direct Port 0 OpenTherm pin callbacks (fast ~31 ns register access)
+static bool readThermostatTx()       { return (NRF_P0->IN & MASK_THERM_TX) != 0; }
+static void writeBoilerTx(bool high) { if (high) NRF_P0->OUTSET = MASK_BOILER_TX; else NRF_P0->OUTCLR = MASK_BOILER_TX; }
+static bool readBoilerRx()           { return (NRF_P0->IN & MASK_BOILER_RX) != 0; }
+static void writeThermostatRx(bool hi) {
+  // Hardware open-drain (DRIVE_S0D1): OUT=1 disconnects pin (392 pull-up), OUT=0 pulls low
+  if (hi) NRF_P0->OUTSET = MASK_THERM_RX;
+  else    NRF_P0->OUTCLR = MASK_THERM_RX;
 }
-// Hardware 32.768 kHz RTC2 (free on nRF52840: SoftDevice=RTC0, FreeRTOS=RTC1)
-// Gives 30.5 us resolution at 0.1 uA and NEVER stops during FreeRTOS tickless sleep!
-// (Arduino micros() on Adafruit nRF52 falls back to 976 us RTOS ticks when DWT is off.)
-static void setupRtc2Micros() {
-  NRF_RTC2->TASKS_STOP  = 1;
-  NRF_RTC2->TASKS_CLEAR = 1;
-  NRF_RTC2->PRESCALER   = 0; // 32768 Hz -> 30.517578 us / tick
-  NRF_RTC2->TASKS_START = 1;
+static void delayUs(uint32_t us) {
+  if (us >= 2000UL) {
+    vTaskDelay(pdMS_TO_TICKS(us / 1000UL));
+    uint32_t rem = us % 1000UL;
+    if (rem) delayMicroseconds(rem);
+  } else {
+    delayMicroseconds(us);
+  }
 }
 
-static uint32_t microsNow() {
-  // Exact conversion: counter * 1,000,000 / 32,768 == (counter * 15625) >> 9
-  return (uint32_t)(((uint64_t)NRF_RTC2->COUNTER * 15625ULL) >> 9);
+// Hardware NRF_PWM0 EasyDMA Manchester TX (1 MHz, COUNTERTOP=1000 -> 1000 us/bit, 68B RAM)
+static uint16_t      pwmSeq[34]; // Start bit (1) + 32 data bits + Stop bit (1)
+static volatile bool pwmTxDone = true;
+
+extern "C" void PWM0_IRQHandler(void) {
+  if (NRF_PWM0->EVENTS_STOPPED) {
+    NRF_PWM0->EVENTS_STOPPED = 0;
+    (void)NRF_PWM0->EVENTS_STOPPED;
+    NRF_PWM0->ENABLE = PWM_ENABLE_ENABLE_Disabled;
+    NRF_PWM0->PSEL.OUT[0] = 0xFFFFFFFFUL;
+    pwmTxDone = true;
+    if (loopTaskHandle) {
+      BaseType_t hpw = pdFALSE;
+      vTaskNotifyGiveFromISR(loopTaskHandle, &hpw);
+      portYIELD_FROM_ISR(hpw);
+    }
+  }
+  __DSB();
 }
-static void     delayUs(uint32_t us)       { delayMicroseconds(us); }
+
+static void sendOpenThermPwm(uint8_t p0Pin, uint32_t frame32, bool idleHigh, bool invert) {
+  auto enc = [&](bool bit) -> uint16_t {
+    bool hiFirst = invert ? !bit : bit;
+    return hiFirst ? (0x8000U | 500U) : 500U;
+  };
+  pwmSeq[0] = enc(true); // Start bit
+  for (int i = 0; i < 32; i++) {
+    pwmSeq[1 + i] = enc(((frame32 >> (31 - i)) & 1UL) != 0);
+  }
+  pwmSeq[33] = enc(true); // Stop bit
+
+  // Pre-set GPIO idle level so pin returns seamlessly to idle when PWM0 stops
+  if (idleHigh) NRF_P0->OUTSET = (1UL << p0Pin);
+  else          NRF_P0->OUTCLR = (1UL << p0Pin);
+
+  NRF_PWM0->ENABLE          = PWM_ENABLE_ENABLE_Disabled;
+  NRF_PWM0->PSEL.OUT[0]     = p0Pin;
+  NRF_PWM0->PSEL.OUT[1]     = 0xFFFFFFFFUL;
+  NRF_PWM0->PSEL.OUT[2]     = 0xFFFFFFFFUL;
+  NRF_PWM0->PSEL.OUT[3]     = 0xFFFFFFFFUL;
+  NRF_PWM0->MODE            = PWM_MODE_UPDOWN_Up;
+  NRF_PWM0->PRESCALER       = PWM_PRESCALER_PRESCALER_DIV_16; // 1 MHz = 1 us/tick
+  NRF_PWM0->COUNTERTOP      = 1000;                           // 1000 us / OpenTherm bit
+  NRF_PWM0->LOOP            = 0;
+  NRF_PWM0->DECODER         = (PWM_DECODER_LOAD_Common << PWM_DECODER_LOAD_Pos) |
+                              (PWM_DECODER_MODE_RefreshCount << PWM_DECODER_MODE_Pos);
+  NRF_PWM0->SEQ[0].PTR      = (uint32_t)pwmSeq;
+  NRF_PWM0->SEQ[0].CNT      = 34;
+  NRF_PWM0->SEQ[0].REFRESH  = 0;
+  NRF_PWM0->SEQ[0].ENDDELAY = 0;
+  NRF_PWM0->SHORTS          = PWM_SHORTS_SEQEND0_STOP_Msk;
+  NRF_PWM0->EVENTS_SEQEND[0] = 0;
+  NRF_PWM0->EVENTS_STOPPED   = 0;
+  NRF_PWM0->INTEN            = PWM_INTEN_STOPPED_Msk;
+
+  NVIC_ClearPendingIRQ(PWM0_IRQn);
+  NVIC_SetPriority(PWM0_IRQn, 3);
+  NVIC_EnableIRQ(PWM0_IRQn);
+
+  pwmTxDone = false;
+  NRF_PWM0->ENABLE = PWM_ENABLE_ENABLE_Enabled;
+  NRF_PWM0->TASKS_SEQSTART[0] = 1;
+
+  // Sleep in FreeRTOS tickless mode while PWM0 EasyDMA transmits all 34 bits (34 ms) in hardware
+  uint32_t t0 = millis();
+  while (!pwmTxDone && (millis() - t0 < 60UL)) {
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(40));
+  }
+  if (!pwmTxDone) {
+    NRF_PWM0->TASKS_STOP = 1;
+    NRF_PWM0->ENABLE = PWM_ENABLE_ENABLE_Disabled;
+    NRF_PWM0->PSEL.OUT[0] = 0xFFFFFFFFUL;
+    pwmTxDone = true;
+  }
+}
+
+static void sendBoilerTxPwm(uint32_t frame32, bool idleHigh, bool invert) {
+  sendOpenThermPwm(P0_BOILER_TX, frame32, idleHigh, invert);
+}
+
+static void sendThermostatRxPwm(uint32_t frame32, bool idleHigh, bool invert) {
+  sendOpenThermPwm(P0_THERM_RX, frame32, idleHigh, invert);
+}
 
 static OpenThermMitm mitm = {
-  { readThermostatTx, writeBoilerTx, readBoilerRx, writeThermostatRx, microsNow, delayUs }
+  { readThermostatTx, writeBoilerTx, readBoilerRx, writeThermostatRx, microsNow, delayUs,
+    sendBoilerTxPwm, sendThermostatRxPwm }
 };
+
+// GPIOTE PORT (PIN_CNF.SENSE) interrupt state (~0.5 uA instead of ~450 uA GPIOTE IN)
+static volatile bool lastThermLvl = false;
+static volatile bool lastBoilLvl  = true;
+
+static inline void armPinSense(uint8_t pin, uint32_t pullCfg, bool currentHigh) {
+  uint32_t sense = currentHigh ? GPIO_PIN_CNF_SENSE_Low : GPIO_PIN_CNF_SENSE_High;
+  NRF_P0->PIN_CNF[pin] = (GPIO_PIN_CNF_DIR_Input << GPIO_PIN_CNF_DIR_Pos) |
+                         (GPIO_PIN_CNF_INPUT_Connect << GPIO_PIN_CNF_INPUT_Pos) |
+                         (pullCfg << GPIO_PIN_CNF_PULL_Pos) |
+                         (sense << GPIO_PIN_CNF_SENSE_Pos);
+}
+
+static void setupOpenThermPortIrq() {
+  uint32_t in = NRF_P0->IN;
+  lastThermLvl = (in & MASK_THERM_TX) != 0;
+  lastBoilLvl  = (in & MASK_BOILER_RX) != 0;
+
+  armPinSense(P0_THERM_TX, GPIO_PIN_CNF_PULL_Disabled, lastThermLvl);
+  armPinSense(P0_BOILER_RX, GPIO_PIN_CNF_PULL_Pullup, lastBoilLvl);
+
+  NRF_P0->DETECTMODE     = GPIO_DETECTMODE_DETECTMODE_Default;
+  NRF_GPIOTE->EVENTS_PORT = 0;
+  NRF_GPIOTE->INTENSET    = GPIOTE_INTENSET_PORT_Msk;
+
+  NVIC_DisableIRQ(GPIOTE_IRQn);
+  NVIC_ClearPendingIRQ(GPIOTE_IRQn);
+  NVIC_SetPriority(GPIOTE_IRQn, 3); // Compatible with SoftDevice S140 & FreeRTOS FromISR (>= 2)
+  NVIC_EnableIRQ(GPIOTE_IRQn);
+}
+
+extern "C" void GPIOTE_IRQHandler(void) {
+  NRF_GPIOTE->EVENTS_PORT = 0;
+  (void)NRF_GPIOTE->EVENTS_PORT;
+
+  for (int iter = 0; iter < 4; iter++) {
+    bool changed = false;
+    uint32_t in = NRF_P0->IN;
+
+    bool tLvl = (in & MASK_THERM_TX) != 0;
+    if (tLvl != lastThermLvl) {
+      lastThermLvl = tLvl;
+      armPinSense(P0_THERM_TX, GPIO_PIN_CNF_PULL_Disabled, tLvl);
+      mitm.onThermostatTxChange();
+      changed = true;
+    }
+
+    bool bLvl = (in & MASK_BOILER_RX) != 0;
+    if (bLvl != lastBoilLvl) {
+      lastBoilLvl = bLvl;
+      armPinSense(P0_BOILER_RX, GPIO_PIN_CNF_PULL_Pullup, bLvl);
+      mitm.onBoilerRxChange();
+      changed = true;
+    }
+
+    if (!changed) break;
+  }
+
+  if (loopTaskHandle && (mitm.thermRx.frameReady || mitm.boilerRx.frameReady)) {
+    BaseType_t hpw = pdFALSE;
+    vTaskNotifyGiveFromISR(loopTaskHandle, &hpw);
+    portYIELD_FROM_ISR(hpw);
+  }
+  __DSB();
+}
+
+// Deferred thread-safe slots for BLE Scanner & GATT Write callbacks
+static uint8_t          pendingBeacon[31];
+static volatile uint8_t pendingBeaconLen = 0;
+static uint8_t          pendingGatt[64];
+static volatile uint8_t pendingGattLen   = 0;
 
 static uint8_t  bthomePacketId = 0;
 static uint8_t  lastBeaconSeq  = 0;
@@ -90,14 +334,15 @@ static uint32_t lastAdvMs      = 0;
 static void onBleScanRx(ble_gap_evt_adv_report_t* report) {
   uint8_t buf[31];
   uint8_t len = Bluefruit.Scanner.parseReportByType(report, BLE_GAP_AD_TYPE_MANUFACTURER_SPECIFIC_DATA, buf, sizeof(buf));
-  if (len >= 12) {
-    otApplyBleBeacon(mitm, buf, len, lastBeaconSeq, millis());
+  if (len >= 12 && buf[0] == 0xFF && buf[1] == 0xFF && buf[2] == 'O' && buf[3] == 'T') {
+    taskENTER_CRITICAL();
+    memcpy(pendingBeacon, buf, len);
+    pendingBeaconLen = len;
+    taskEXIT_CRITICAL();
+    if (loopTaskHandle) xTaskNotifyGive(loopTaskHandle);
   }
   Bluefruit.Scanner.resume();
 }
-
-void handleThermostatPin() { mitm.onThermostatTxChange(); }
-void handleBoilerPin()     { mitm.onBoilerRxChange(); }
 
 static const char* dirName(uint8_t d) {
   if (d == DIR_THERM_TO_ESP)  return "T->E";
@@ -107,7 +352,7 @@ static const char* dirName(uint8_t d) {
 }
 
 static void bleNotifyLine(const char* line) {
-  if (!Bluefruit.connected() || !line) return;
+  if (!Bluefruit.connected() || !otStatChar.notifyEnabled() || !line) return;
   char buf[80];
   size_t len = strlen(line);
   if (len > sizeof(buf) - 2) len = sizeof(buf) - 2;
@@ -117,7 +362,7 @@ static void bleNotifyLine(const char* line) {
 }
 
 static void onBleLogFrame(const FrameLogEntry& e) {
-  if (!Bluefruit.connected()) return;
+  if (!Bluefruit.connected() || !otStatChar.notifyEnabled()) return;
   OpenThermFrame f = otDecode(e.raw);
   char bLine[64];
   snprintf(bLine, sizeof(bLine), "%s %s %03u(%s) 0x%04X %.1f %s",
@@ -127,7 +372,7 @@ static void onBleLogFrame(const FrameLogEntry& e) {
 }
 
 static void onBleScanResult(uint8_t id, uint32_t rawRep) {
-  if (!Bluefruit.connected()) return;
+  if (!Bluefruit.connected() || !otStatChar.notifyEnabled()) return;
   if (id == 255) { bleNotifyLine("SCAN:DONE"); return; }
   if (rawRep == 0) return;
   OpenThermFrame f = otDecode(rawRep);
@@ -137,35 +382,38 @@ static void onBleScanResult(uint8_t id, uint32_t rawRep) {
   bleNotifyLine(line);
 }
 
-// GATT write format: ASCII "key=val ..." or legacy 4-byte binary
+// Queue GATT command from Bluefruit callback context to main loop()
 static void onGattCmdWrite(uint16_t connHdl, BLECharacteristic* chr, uint8_t* data, uint16_t len) {
   (void)connHdl; (void)chr;
-  if (otApplyGattCommand(mitm, data, len, millis())) {
-    char stat[64];
-    snprintf(stat, sizeof(stat), "OK: ");
-    otBuildGattStatus(stat + 4, sizeof(stat) - 4, mitm);
-    bleNotifyLine(stat);
-  }
+  if (!data || len == 0) return;
+  uint8_t n = (len > sizeof(pendingGatt)) ? (uint8_t)sizeof(pendingGatt) : (uint8_t)len;
+  taskENTER_CRITICAL();
+  memcpy(pendingGatt, data, n);
+  pendingGattLen = n;
+  taskEXIT_CRITICAL();
+  if (loopTaskHandle) xTaskNotifyGive(loopTaskHandle);
 }
 
-static uint8_t cachedBatPct = 100;
+static uint8_t  cachedBatPct  = 100;
 static uint32_t lastBatReadMs = 0;
 
 static uint8_t getCachedBatteryPct(uint32_t nowMs) {
-  if (lastBatReadMs == 0 || (nowMs - lastBatReadMs >= 60000UL)) {
+  if (lastBatReadMs == 0 || (nowMs - lastBatReadMs >= 300000UL)) { // 5-minute SAADC cache
     lastBatReadMs = nowMs ? nowMs : 1;
     cachedBatPct = readVddBatteryPct();
   }
   return cachedBatPct;
 }
 
-// 15-second hardware Watchdog (runs on 32.768 kHz LFCLK, ~0.1 uA) for 24/7 wall-thermostat reliability
-static void setupWatchdog15s() {
-  NRF_WDT->CONFIG      = (WDT_CONFIG_SLEEP_Run << WDT_CONFIG_SLEEP_Pos) |
-                         (WDT_CONFIG_HALT_Pause << WDT_CONFIG_HALT_Pos);
-  NRF_WDT->CRV         = 15UL * 32768UL; // 15 seconds
-  NRF_WDT->RREN        = WDT_RREN_RR0_Enabled << WDT_RREN_RR0_Pos;
-  NRF_WDT->TASKS_START = 1;
+// 300-second hardware Watchdog (runs on 32.768 kHz LFCLK, ~0.1 uA) — safe across 180s BLE OTA
+static void setupWatchdog300s() {
+  if ((NRF_WDT->RUNSTATUS & WDT_RUNSTATUS_RUNSTATUS_Msk) == 0) {
+    NRF_WDT->CONFIG      = (WDT_CONFIG_SLEEP_Run << WDT_CONFIG_SLEEP_Pos) |
+                           (WDT_CONFIG_HALT_Pause << WDT_CONFIG_HALT_Pos);
+    NRF_WDT->CRV         = 300UL * 32768UL; // 300 seconds
+    NRF_WDT->RREN        = WDT_RREN_RR0_Enabled << WDT_RREN_RR0_Pos;
+    NRF_WDT->TASKS_START = 1;
+  }
 }
 
 static inline void feedWatchdog() {
@@ -202,8 +450,11 @@ static void updateBTHomeAdvertising(uint32_t nowMs) {
   Bluefruit.ScanResponse.clearData();
   Bluefruit.ScanResponse.addName();
   Bluefruit.Advertising.restartOnDisconnect(true);
-  Bluefruit.Advertising.setInterval(1200, 2000); // 750 ms .. 1.25 s (ultra low power on 2xAA)
-  Bluefruit.Advertising.start(0);
+  Bluefruit.Advertising.setInterval(1600, 2400); // 1.0 s .. 1.5 s (ultra low power on 2xAA)
+  if (!Bluefruit.Advertising.start(0)) {
+    delay(25);
+    Bluefruit.Advertising.start(0);
+  }
 }
 
 static void setupBle() {
@@ -233,7 +484,7 @@ static void setupBle() {
   // Passive low-power scanner for Shelly BLE.advertiseOnce() command beacons (3s broadcast)
   Bluefruit.Scanner.setRxCallback(onBleScanRx);
   Bluefruit.Scanner.restartOnDisconnect(true);
-  Bluefruit.Scanner.setInterval(3200, 160); // 100ms window every 2.0s (5% duty cycle, ~0.2mA)
+  Bluefruit.Scanner.setInterval(3200, 96); // 60ms window every 2.0s (3% duty cycle, ~130 uA)
   Bluefruit.Scanner.useActiveScan(false);
   Bluefruit.Scanner.start(0);
 
@@ -248,10 +499,24 @@ void setup() {
   delay(200);
   digitalWrite(LED_GREEN, HIGH);
 
-  pinMode(PIN_THERM_TX, INPUT);
-  pinMode(PIN_BOILER_TX, OUTPUT);
-  pinMode(PIN_BOILER_RX, INPUT_PULLUP);
-  pinMode(PIN_THERM_RX, INPUT); // Open-drain idle
+  sleepQspiFlash();
+
+  // Configure OpenTherm I/O directions cleanly via Port 0 registers
+  NRF_P0->PIN_CNF[P0_THERM_TX]  = (GPIO_PIN_CNF_DIR_Input << GPIO_PIN_CNF_DIR_Pos) |
+                                  (GPIO_PIN_CNF_INPUT_Connect << GPIO_PIN_CNF_INPUT_Pos) |
+                                  (GPIO_PIN_CNF_PULL_Disabled << GPIO_PIN_CNF_PULL_Pos);
+  NRF_P0->PIN_CNF[P0_BOILER_TX] = (GPIO_PIN_CNF_DIR_Output << GPIO_PIN_CNF_DIR_Pos) |
+                                  (GPIO_PIN_CNF_INPUT_Disconnect << GPIO_PIN_CNF_INPUT_Pos);
+  NRF_P0->PIN_CNF[P0_BOILER_RX] = (GPIO_PIN_CNF_DIR_Input << GPIO_PIN_CNF_DIR_Pos) |
+                                  (GPIO_PIN_CNF_INPUT_Connect << GPIO_PIN_CNF_INPUT_Pos) |
+                                  (GPIO_PIN_CNF_PULL_Pullup << GPIO_PIN_CNF_PULL_Pos);
+  NRF_P0->OUTSET                = MASK_THERM_RX; // Idle released (392 pull-up)
+  NRF_P0->PIN_CNF[P0_THERM_RX]  = (GPIO_PIN_CNF_DIR_Output << GPIO_PIN_CNF_DIR_Pos) |
+                                  (GPIO_PIN_CNF_INPUT_Disconnect << GPIO_PIN_CNF_INPUT_Pos) |
+                                  (GPIO_PIN_CNF_PULL_Disabled << GPIO_PIN_CNF_PULL_Pos) |
+                                  (GPIO_PIN_CNF_DRIVE_S0D1 << GPIO_PIN_CNF_DRIVE_Pos);
+
+  loopTaskHandle = xTaskGetCurrentTaskHandle();
 
   mitm.mode = MODE_MITM; // Transparent passthrough to real boiler until Shelly/GATT override (switchable to fake/mirror)
   mitm.onLogFrame = onBleLogFrame;
@@ -260,30 +525,73 @@ void setup() {
 
   setupBle();
   setupRtc2Micros(); // Start after Bluefruit.begin() so 32.768 kHz LFCLK is already running
-  setupWatchdog15s();
-
-  attachInterrupt(digitalPinToInterrupt(PIN_THERM_TX), handleThermostatPin, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(PIN_BOILER_RX), handleBoilerPin, CHANGE);
+  setupWatchdog300s();
+  setupOpenThermPortIrq();
 }
 
 void loop() {
   feedWatchdog();
-
   uint32_t now = millis();
+
+  // 1) Drain deferred Shelly BLE beacon commands safely in loop() context
+  if (pendingBeaconLen > 0) {
+    uint8_t localBuf[31];
+    taskENTER_CRITICAL();
+    uint8_t n = pendingBeaconLen;
+    if (n > 0) {
+      memcpy(localBuf, pendingBeacon, n);
+      pendingBeaconLen = 0;
+    }
+    taskEXIT_CRITICAL();
+    if (n >= 12) {
+      otApplyBleBeacon(mitm, localBuf, n, lastBeaconSeq, now);
+    }
+  }
+
+  // 2) Drain deferred BLE GATT commands safely in loop() context
+  if (pendingGattLen > 0) {
+    uint8_t localCmd[64];
+    taskENTER_CRITICAL();
+    uint8_t n = pendingGattLen;
+    if (n > 0) {
+      memcpy(localCmd, pendingGatt, n);
+      pendingGattLen = 0;
+    }
+    taskEXIT_CRITICAL();
+    if (n > 0 && otApplyGattCommand(mitm, localCmd, n, now)) {
+      char stat[64];
+      snprintf(stat, sizeof(stat), "OK: ");
+      otBuildGattStatus(stat + 4, sizeof(stat) - 4, mitm);
+      bleNotifyLine(stat);
+    }
+  }
+
+  // 3) Process OpenTherm frames & MITM / Fake Boiler / Scanner state machine
   mitm.loop(now);
 
-  // Refresh alternating BTHome v2 advertising & GATT status every 6 seconds
-  if (now - lastAdvMs >= 6000UL) {
+  // 4) Self-healing advertising recovery & periodic 8s BTHome v2 refresh
+  if (!Bluefruit.connected() && !Bluefruit.Advertising.isRunning()) {
+    lastAdvMs = now;
+    updateBTHomeAdvertising(now);
+  } else if (now - lastAdvMs >= 8000UL) {
     lastAdvMs = now;
     if (!Bluefruit.connected()) {
       updateBTHomeAdvertising(now);
     }
-
     char stat[48];
     otBuildGattStatus(stat, sizeof(stat), mitm);
     otStatChar.write(stat);
   }
 
-  // Yield to FreeRTOS tickless System-ON low-power sleep (GPIO interrupts still wake instantly)
-  delay(5);
+  // 5) Event-driven FreeRTOS tickless sleep (GPIOTE PORT ISR / BLE commands wake immediately)
+  uint32_t nextAdvIn = (now - lastAdvMs >= 8000UL) ? 0UL : (8000UL - (now - lastAdvMs));
+  uint32_t sleepMs = (mitm.scanActive || mitm.extraWaiting || mitm.pendingReset || mitm.pendingProbeId >= 0)
+      ? 20UL
+      : (nextAdvIn > 2000UL ? 2000UL : nextAdvIn);
+
+  if (sleepMs > 0 &&
+      !mitm.thermRx.frameReady && !mitm.boilerRx.frameReady &&
+      pendingBeaconLen == 0 && pendingGattLen == 0) {
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(sleepMs));
+  }
 }

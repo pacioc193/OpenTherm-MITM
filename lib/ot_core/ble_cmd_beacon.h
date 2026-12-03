@@ -66,6 +66,8 @@ static inline bool otApplyBleBeacon(OpenThermMitm& mitm,
     mitm.cmd.overrideDhwSet = true;
     mitm.cmd.dhwSetpoint    = (float)dhwSet;
     mitm.cache.dhwSetpoint  = (float)dhwSet;
+  } else {
+    mitm.cmd.overrideDhwSet = false;
   }
   if (wdMin > 0) {
     mitm.cmd.active    = true;
