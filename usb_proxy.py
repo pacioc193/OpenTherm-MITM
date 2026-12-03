@@ -145,6 +145,11 @@ tr.stale{opacity:0.55}
     <span>RSSI: <code id="btRssi">--</code></span>
     <span>Packet ID: <code id="btPkt">0</code> (<code id="btType">--</code>)</span>
   </div>
+  <div class="bar" style="margin-bottom:6px">
+    <button class="act" onclick="sendSet('pwr',1)">Misura Consumi</button>
+    <button onclick="sendSet('pwr',0)">Reset Consumi</button>
+    <span class="muted">Profiler nRF52840: <code id="btPwr" style="color:#7ee787">--</code></span>
+  </div>
   <div class="muted">Service Data Hex (<code>0xFCD2</code>): <code id="btHex" style="color:#79c0ff">--</code></div>
   <div id="btDecoded" class="muted" style="margin-top:6px;color:#c9d1d9">In attesa di pacchetti BTHome v2...</div>
 </details>
@@ -440,6 +445,7 @@ async function refresh(){
     if(j.bthome_fault_code!==null && j.bthome_fault_code!==undefined) b2.push('OEM=<code>'+j.bthome_fault_code+'</code>');
     if(b2.length) btParts.push('<b>BOILER:</b> '+b2.join(' | '));
     document.getElementById('btDecoded').innerHTML=btParts.length?btParts.join('<br>'):'In attesa di pacchetti BTHome v2...';
+    document.getElementById('btPwr').textContent=j.pwr_line||'--';
 
     // Boiler ID scanner state
     if(j.scan){
@@ -599,6 +605,7 @@ live_state = {
     "bthome_fault": None,
     "bthome_fault_code": None,
     "battery": None,
+    "pwr_line": "--",
     "link": "USB",
     "link_detail": "--",
     "link_connected": False,
@@ -643,6 +650,12 @@ def build_ot_raw_hex(mtype: str, did: int, u16: int) -> str:
 
 def handle_ble_line(line: str):
     global live_seq
+    if line.startswith("PWR:"):
+        with state_lock:
+            live_state["pwr_line"] = line
+        print(f"[BLE] {line}", flush=True)
+        return
+
     if line == "SCAN:DONE":
         with state_lock:
             scan_state["running"] = False
@@ -1035,7 +1048,7 @@ def send_cmd(cmd):
 ALLOWED_SET_KEYS = {
     "boiler_t", "return_t", "dhw_t", "out_t", "mod", "bar",
     "dhw_set", "max_ch", "max_mod", "flame", "ch", "dhw",
-    "fault", "fault_code", "manual", "reset_boiler", "probe", "extra_poll",
+    "fault", "fault_code", "manual", "reset_boiler", "probe", "extra_poll", "pwr",
 }
 
 

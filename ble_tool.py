@@ -6,6 +6,7 @@ Requires: pip install bleak
 Usage:
   python ble_tool.py                                    -> Live dual-packet BTHome v2 reader (0xFCD2)
   python ble_tool.py status                             -> Connect via GATT and read status characteristic
+  python ble_tool.py pwr [reset]                        -> Read or reset XIAO nRF52840 runtime power report
   python ble_tool.py set "mode=mitm ch=1 tset=58.5 max_mod=80 wd=15"
                                                         -> Send any key=val settings via GATT
   python ble_tool.py beacon <mode> <ch> <tset> <max_mod> <wd_min>
@@ -135,6 +136,37 @@ async def run_gatt_status():
     async with BleakClient(dev) as client:
         raw = await client.read_gatt_char(GATT_STAT_UUID)
         print(f"[GATT] Status: {raw.decode('utf-8', errors='replace')}")
+
+
+async def run_gatt_pwr(reset=False):
+    dev = await find_target()
+    buf = bytearray()
+    got_evt = asyncio.Event()
+    reply_line = None
+
+    def on_notify(_sender, data: bytearray):
+        nonlocal reply_line
+        buf.extend(data)
+        while b"\n" in buf:
+            raw_l, _, rest = buf.partition(b"\n")
+            buf[:] = rest
+            txt = raw_l.decode("utf-8", errors="replace").strip()
+            if txt.startswith("PWR:"):
+                reply_line = txt
+                got_evt.set()
+
+    async with BleakClient(dev) as client:
+        await client.start_notify(GATT_STAT_UUID, on_notify)
+        cmd = "pwr=0" if reset else "pwr=1"
+        await client.write_gatt_char(GATT_CMD_UUID, cmd.encode("ascii"), response=True)
+        try:
+            await asyncio.wait_for(got_evt.wait(), timeout=2.5)
+        except asyncio.TimeoutError:
+            raw = await client.read_gatt_char(GATT_STAT_UUID)
+            txt = raw.decode("utf-8", errors="replace").strip()
+            if txt:
+                reply_line = txt
+        print(f"[GATT] {reply_line or 'No PWR reply received'}")
 
 
 async def run_gatt_set(expr: str):
@@ -385,6 +417,9 @@ def main():
             asyncio.run(run_bthome_reader())
         elif args[0] == "status":
             asyncio.run(run_gatt_status())
+        elif args[0] == "pwr":
+            reset = len(args) >= 2 and args[1].lower() in ("reset", "0", "clear")
+            asyncio.run(run_gatt_pwr(reset=reset))
         elif args[0] == "set" and len(args) >= 2:
             asyncio.run(run_gatt_set(" ".join(args[1:])))
         elif args[0] == "beacon" and len(args) == 6:

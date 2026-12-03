@@ -38,6 +38,20 @@ static BLECharacteristic otStatChar(OT_GATT_STAT_UUID_LE);
 
 static TaskHandle_t loopTaskHandle = nullptr;
 
+// Zero-overhead runtime power profiler (uses already-running 32.768 kHz NRF_RTC2)
+static uint32_t pwrStartMs    = 0;
+static uint64_t pwrSleepTicks = 0; // RTC2 ticks (32768 Hz) spent sleeping in FreeRTOS
+static uint32_t pwrPwmTxCnt   = 0; // Number of 34ms NRF_PWM0 hardware TX frames
+static uint32_t pwrLoopWakes  = 0; // Number of loop() wakeups
+static uint32_t pwrEdgesBase  = 0; // Edge count baseline on reset
+static uint32_t pwrLastVddMv  = 3000;
+
+static inline void timedTaskSleep(uint32_t ms) {
+  uint32_t s0 = NRF_RTC2->COUNTER & 0xFFFFFFUL;
+  ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ms));
+  pwrSleepTicks += (NRF_RTC2->COUNTER - s0) & 0xFFFFFFUL;
+}
+
 // Hardware 32.768 kHz RTC2 (free on nRF52840: SoftDevice=RTC0, FreeRTOS=RTC1).
 // Gives 30.5 us resolution at 0.1 uA and NEVER stops during FreeRTOS tickless sleep.
 static void setupRtc2Micros() {
@@ -143,6 +157,7 @@ static uint8_t readVddBatteryPct() {
   int32_t sample = (raw < 0) ? 0 : (int32_t)raw;
   // 10-bit, 0.6V ref, 1/6 gain => full scale 3.6V -> mV = sample * 3600 / 1024
   int32_t mv = (sample * 3600L) / 1024L;
+  pwrLastVddMv = (uint32_t)mv;
   if (mv <= 2100) return 0;
   if (mv >= 3000) return 100;
   return (uint8_t)(((mv - 2100L) * 100L) / 900L);
@@ -159,7 +174,9 @@ static void writeThermostatRx(bool hi) {
 }
 static void delayUs(uint32_t us) {
   if (us >= 2000UL) {
+    uint32_t s0 = NRF_RTC2->COUNTER & 0xFFFFFFUL;
     vTaskDelay(pdMS_TO_TICKS(us / 1000UL));
+    pwrSleepTicks += (NRF_RTC2->COUNTER - s0) & 0xFFFFFFUL;
     uint32_t rem = us % 1000UL;
     if (rem) delayMicroseconds(rem);
   } else {
@@ -226,6 +243,7 @@ static void sendOpenThermPwm(uint8_t p0Pin, uint32_t frame32, bool idleHigh, boo
   NVIC_SetPriority(PWM0_IRQn, 3);
   NVIC_EnableIRQ(PWM0_IRQn);
 
+  pwrPwmTxCnt++;
   pwmTxDone = false;
   NRF_PWM0->ENABLE = PWM_ENABLE_ENABLE_Enabled;
   NRF_PWM0->TASKS_SEQSTART[0] = 1;
@@ -233,7 +251,7 @@ static void sendOpenThermPwm(uint8_t p0Pin, uint32_t frame32, bool idleHigh, boo
   // Sleep in FreeRTOS tickless mode while PWM0 EasyDMA transmits all 34 bits (34 ms) in hardware
   uint32_t t0 = millis();
   while (!pwmTxDone && (millis() - t0 < 60UL)) {
-    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(40));
+    timedTaskSleep(40);
   }
   if (!pwmTxDone) {
     NRF_PWM0->TASKS_STOP = 1;
@@ -405,6 +423,47 @@ static uint8_t getCachedBatteryPct(uint32_t nowMs) {
   return cachedBatPct;
 }
 
+// Compute datasheet-calibrated power estimate from live RTC2 sleep ticks & PWM0 burst count
+static void buildPowerReport(char* out, size_t maxLen, uint32_t nowMs) {
+  cachedBatPct = readVddBatteryPct();
+  lastBatReadMs = nowMs ? nowMs : 1;
+
+  uint32_t upMs    = (nowMs > pwrStartMs) ? (nowMs - pwrStartMs) : 1UL;
+  uint64_t sleepUs = (pwrSleepTicks * 15625ULL) >> 9;
+  uint64_t upUs    = (uint64_t)upMs * 1000ULL;
+  if (sleepUs > upUs) sleepUs = upUs;
+
+  uint32_t edges = (mitm.thermostatEdges + mitm.boilerEdges) - pwrEdgesBase;
+  uint64_t cpuUs = (upUs - sleepUs) + (uint64_t)edges * 2ULL; // ~2 us per GPIOTE PORT ISR edge
+  if (cpuUs > upUs) cpuUs = upUs;
+
+  uint64_t pwmUs = (uint64_t)pwrPwmTxCnt * 34000ULL;
+  if (pwmUs > upUs) pwmUs = upUs;
+
+  // nRF52840 PS v1.1 (3.0V, DC-DC ON): base=12uA, cpu=3300uA, pwm+hfint=400uA, scan 3%=138uA
+  uint32_t uaBase = 12;
+  uint32_t uaCpu  = (uint32_t)((3300ULL * cpuUs) / upUs);
+  uint32_t uaPwm  = (uint32_t)((400ULL * pwmUs) / upUs);
+  uint32_t uaScan = 138;
+  uint32_t uaAdv  = Bluefruit.connected() ? 35 : 18;
+  uint32_t estUa  = uaBase + uaCpu + uaPwm + uaScan + uaAdv;
+  uint32_t months = (estUa > 0) ? (2500000UL / (estUa * 720UL)) : 99UL; // 2xAA 2500 mAh
+
+  uint32_t cpuPctX100 = (uint32_t)((cpuUs * 10000ULL) / upUs);
+  uint32_t pwmPctX10  = (uint32_t)((pwmUs * 1000ULL) / upUs);
+
+  snprintf(out, maxLen,
+           "PWR: up=%lus vdd=%lumV cpu=%lu.%02lu%% pwm=%lu.%lu%% tx=%lu wk=%lu est=%luuA (~%lum)",
+           (unsigned long)(upMs / 1000UL),
+           (unsigned long)pwrLastVddMv,
+           (unsigned long)(cpuPctX100 / 100UL), (unsigned long)(cpuPctX100 % 100UL),
+           (unsigned long)(pwmPctX10 / 10UL), (unsigned long)(pwmPctX10 % 10UL),
+           (unsigned long)pwrPwmTxCnt,
+           (unsigned long)pwrLoopWakes,
+           (unsigned long)estUa,
+           (unsigned long)months);
+}
+
 // 300-second hardware Watchdog (runs on 32.768 kHz LFCLK, ~0.1 uA) — safe across 180s BLE OTA
 static void setupWatchdog300s() {
   if ((NRF_WDT->RUNSTATUS & WDT_RUNSTATUS_RUNSTATUS_Msk) == 0) {
@@ -525,12 +584,15 @@ void setup() {
 
   setupBle();
   setupRtc2Micros(); // Start after Bluefruit.begin() so 32.768 kHz LFCLK is already running
+  pwrStartMs   = millis();
+  pwrEdgesBase = 0;
   setupWatchdog300s();
   setupOpenThermPortIrq();
 }
 
 void loop() {
   feedWatchdog();
+  pwrLoopWakes++;
   uint32_t now = millis();
 
   // 1) Drain deferred Shelly BLE beacon commands safely in loop() context
@@ -550,7 +612,7 @@ void loop() {
 
   // 2) Drain deferred BLE GATT commands safely in loop() context
   if (pendingGattLen > 0) {
-    uint8_t localCmd[64];
+    char localCmd[65];
     taskENTER_CRITICAL();
     uint8_t n = pendingGattLen;
     if (n > 0) {
@@ -558,11 +620,29 @@ void loop() {
       pendingGattLen = 0;
     }
     taskEXIT_CRITICAL();
-    if (n > 0 && otApplyGattCommand(mitm, localCmd, n, now)) {
-      char stat[64];
-      snprintf(stat, sizeof(stat), "OK: ");
-      otBuildGattStatus(stat + 4, sizeof(stat) - 4, mitm);
-      bleNotifyLine(stat);
+    localCmd[n] = '\0';
+    if (n > 0) {
+      const char* cmd = localCmd;
+      while (*cmd == ' ' || *cmd == '\t' || *cmd == '\r' || *cmd == '\n') cmd++;
+      if (strncmp(cmd, "pwr=1", 5) == 0) {
+        char pwrLine[80];
+        buildPowerReport(pwrLine, sizeof(pwrLine), now);
+        otStatChar.write(pwrLine);
+        bleNotifyLine(pwrLine);
+      } else if (strncmp(cmd, "pwr=0", 5) == 0) {
+        pwrStartMs    = now;
+        pwrSleepTicks = 0;
+        pwrPwmTxCnt   = 0;
+        pwrLoopWakes  = 0;
+        pwrEdgesBase  = mitm.thermostatEdges + mitm.boilerEdges;
+        otStatChar.write("PWR: RESET");
+        bleNotifyLine("PWR: RESET");
+      } else if (otApplyGattCommand(mitm, (const uint8_t*)localCmd, n, now)) {
+        char stat[64];
+        snprintf(stat, sizeof(stat), "OK: ");
+        otBuildGattStatus(stat + 4, sizeof(stat) - 4, mitm);
+        bleNotifyLine(stat);
+      }
     }
   }
 
@@ -592,6 +672,6 @@ void loop() {
   if (sleepMs > 0 &&
       !mitm.thermRx.frameReady && !mitm.boilerRx.frameReady &&
       pendingBeaconLen == 0 && pendingGattLen == 0) {
-    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(sleepMs));
+    timedTaskSleep(sleepMs);
   }
 }
