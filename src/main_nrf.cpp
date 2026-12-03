@@ -440,11 +440,11 @@ static void buildPowerReport(char* out, size_t maxLen, uint32_t nowMs) {
   uint64_t pwmUs = (uint64_t)pwrPwmTxCnt * 34000ULL;
   if (pwmUs > upUs) pwmUs = upUs;
 
-  // nRF52840 PS v1.1 (3.0V, DC-DC ON): base=12uA, cpu=3300uA, pwm+hfint=400uA, scan 0.56%=26uA
+  // nRF52840 PS v1.1 (3.0V, DC-DC ON): base=12uA, cpu=3300uA, pwm+hfint=400uA, scan 1.25%=58uA
   uint32_t uaBase = 12;
   uint32_t uaCpu  = (uint32_t)((3300ULL * cpuUs) / upUs);
   uint32_t uaPwm  = (uint32_t)((400ULL * pwmUs) / upUs);
-  uint32_t uaScan = 26;
+  uint32_t uaScan = 58;
   uint32_t uaAdv  = Bluefruit.connected() ? 35 : 10;
   uint32_t estUa  = uaBase + uaCpu + uaPwm + uaScan + uaAdv;
   uint32_t months = (estUa > 0) ? (2500000UL / (estUa * 720UL)) : 99UL; // 2xAA 2500 mAh
@@ -607,7 +607,7 @@ static void setupBle() {
   // Passive ultra-low-power scanner for Shelly 3x BLE.advertiseOnce() burst (~9.5s)
   Bluefruit.Scanner.setRxCallback(onBleScanRx);
   Bluefruit.Scanner.restartOnDisconnect(true);
-  Bluefruit.Scanner.setInterval(12800, 72); // 45ms window every 8.0s (0.56% duty cycle, ~26 uA)
+  Bluefruit.Scanner.setInterval(6400, 80); // 50ms window every 4.0s (1.25% duty cycle, ~58 uA; >=2 windows in 9.5s)
   Bluefruit.Scanner.useActiveScan(false);
   Bluefruit.Scanner.start(0);
 
@@ -669,8 +669,10 @@ void loop() {
       pendingBeaconLen = 0;
     }
     taskEXIT_CRITICAL();
-    if (n >= 12) {
-      otApplyBleBeacon(mitm, localBuf, n, lastBeaconSeq, now);
+    if (n >= 12 && otApplyBleBeacon(mitm, localBuf, n, lastBeaconSeq, now)) {
+      char stat[48];
+      otBuildGattStatus(stat, sizeof(stat), mitm);
+      otStatChar.write(stat);
     }
   }
 
@@ -705,6 +707,7 @@ void loop() {
         char stat[64];
         snprintf(stat, sizeof(stat), "OK: ");
         otBuildGattStatus(stat + 4, sizeof(stat) - 4, mitm);
+        otStatChar.write(stat + 4);
         bleNotifyLine(stat);
       }
     }
