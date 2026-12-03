@@ -371,7 +371,7 @@ static const char* dirName(uint8_t d) {
 
 static void bleNotifyLine(const char* line) {
   if (!Bluefruit.connected() || !otStatChar.notifyEnabled() || !line) return;
-  char buf[80];
+  char buf[128];
   size_t len = strlen(line);
   if (len > sizeof(buf) - 2) len = sizeof(buf) - 2;
   memcpy(buf, line, len);
@@ -440,12 +440,12 @@ static void buildPowerReport(char* out, size_t maxLen, uint32_t nowMs) {
   uint64_t pwmUs = (uint64_t)pwrPwmTxCnt * 34000ULL;
   if (pwmUs > upUs) pwmUs = upUs;
 
-  // nRF52840 PS v1.1 (3.0V, DC-DC ON): base=12uA, cpu=3300uA, pwm+hfint=400uA, scan 3%=138uA
+  // nRF52840 PS v1.1 (3.0V, DC-DC ON): base=12uA, cpu=3300uA, pwm+hfint=400uA, scan 1.8%=83uA
   uint32_t uaBase = 12;
   uint32_t uaCpu  = (uint32_t)((3300ULL * cpuUs) / upUs);
   uint32_t uaPwm  = (uint32_t)((400ULL * pwmUs) / upUs);
-  uint32_t uaScan = 138;
-  uint32_t uaAdv  = Bluefruit.connected() ? 35 : 18;
+  uint32_t uaScan = 83;
+  uint32_t uaAdv  = Bluefruit.connected() ? 35 : 10;
   uint32_t estUa  = uaBase + uaCpu + uaPwm + uaScan + uaAdv;
   uint32_t months = (estUa > 0) ? (2500000UL / (estUa * 720UL)) : 99UL; // 2xAA 2500 mAh
 
@@ -509,7 +509,7 @@ static void updateBTHomeAdvertising(uint32_t nowMs) {
   Bluefruit.ScanResponse.clearData();
   Bluefruit.ScanResponse.addName();
   Bluefruit.Advertising.restartOnDisconnect(true);
-  Bluefruit.Advertising.setInterval(1600, 2400); // 1.0 s .. 1.5 s (ultra low power on 2xAA)
+  Bluefruit.Advertising.setInterval(2400, 3200); // 1.5 s .. 2.0 s (ultra low power on 2xAA)
   if (!Bluefruit.Advertising.start(0)) {
     delay(25);
     Bluefruit.Advertising.start(0);
@@ -537,13 +537,13 @@ static void setupBle() {
 
   otStatChar.setProperties(CHR_PROPS_READ | CHR_PROPS_NOTIFY);
   otStatChar.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
-  otStatChar.setMaxLen(80);
+  otStatChar.setMaxLen(96);
   otStatChar.begin();
 
   // Passive low-power scanner for Shelly BLE.advertiseOnce() command beacons (3s broadcast)
   Bluefruit.Scanner.setRxCallback(onBleScanRx);
   Bluefruit.Scanner.restartOnDisconnect(true);
-  Bluefruit.Scanner.setInterval(3200, 96); // 60ms window every 2.0s (3% duty cycle, ~130 uA)
+  Bluefruit.Scanner.setInterval(4000, 72); // 45ms window every 2.5s (1.8% duty cycle, ~83 uA)
   Bluefruit.Scanner.useActiveScan(false);
   Bluefruit.Scanner.start(0);
 
@@ -625,7 +625,7 @@ void loop() {
       const char* cmd = localCmd;
       while (*cmd == ' ' || *cmd == '\t' || *cmd == '\r' || *cmd == '\n') cmd++;
       if (strncmp(cmd, "pwr=1", 5) == 0) {
-        char pwrLine[80];
+        char pwrLine[128];
         buildPowerReport(pwrLine, sizeof(pwrLine), now);
         otStatChar.write(pwrLine);
         bleNotifyLine(pwrLine);
@@ -649,11 +649,11 @@ void loop() {
   // 3) Process OpenTherm frames & MITM / Fake Boiler / Scanner state machine
   mitm.loop(now);
 
-  // 4) Self-healing advertising recovery & periodic 8s BTHome v2 refresh
+  // 4) Self-healing advertising recovery & periodic 15s BTHome v2 refresh (30s full TEMPS+BOILER pair)
   if (!Bluefruit.connected() && !Bluefruit.Advertising.isRunning()) {
     lastAdvMs = now;
     updateBTHomeAdvertising(now);
-  } else if (now - lastAdvMs >= 8000UL) {
+  } else if (now - lastAdvMs >= 15000UL) {
     lastAdvMs = now;
     if (!Bluefruit.connected()) {
       updateBTHomeAdvertising(now);
@@ -664,10 +664,10 @@ void loop() {
   }
 
   // 5) Event-driven FreeRTOS tickless sleep (GPIOTE PORT ISR / BLE commands wake immediately)
-  uint32_t nextAdvIn = (now - lastAdvMs >= 8000UL) ? 0UL : (8000UL - (now - lastAdvMs));
+  uint32_t nextAdvIn = (now - lastAdvMs >= 15000UL) ? 0UL : (15000UL - (now - lastAdvMs));
   uint32_t sleepMs = (mitm.scanActive || mitm.extraWaiting || mitm.pendingReset || mitm.pendingProbeId >= 0)
       ? 20UL
-      : (nextAdvIn > 2000UL ? 2000UL : nextAdvIn);
+      : (nextAdvIn > 15000UL ? 15000UL : nextAdvIn);
 
   if (sleepMs > 0 &&
       !mitm.thermRx.frameReady && !mitm.boilerRx.frameReady &&
