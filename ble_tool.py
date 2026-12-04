@@ -31,6 +31,9 @@ GATT_SVC_UUID  = "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
 GATT_CMD_UUID  = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
 GATT_STAT_UUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
 TARGET_NAME    = "OT-MITM"
+TARGET_MAC     = "CE:D1:25:B0:08:8C"
+DFU_SVC_UUID   = "00001530-1212-efde-1523-785feabcd123"
+DFU_MAC        = "CE:D1:25:B0:08:8D"
 
 MODE_MAP = {"fake": 0, "mirror": 1, "mitm": 2, "keep": 0xFF}
 
@@ -116,19 +119,31 @@ async def run_bthome_reader():
         await scanner.stop()
 
 
-async def find_target():
-    print(f"[BLE] Scanning for '{TARGET_NAME}' (or BTHome 0xFCD2)...")
+async def find_target(timeout=15.0):
+    print(f"[BLE] Scanning for '{TARGET_NAME}' ({TARGET_MAC}) up to {timeout:.0f}s...", flush=True)
 
     def matches(device, adv):
         name = (device.name or adv.local_name or "")
-        return name in (TARGET_NAME, "OT")
+        return name in (TARGET_NAME, "OT") or device.address.upper() == TARGET_MAC
 
-    dev = await BleakScanner.find_device_by_filter(matches, timeout=15.0)
+    dev = await BleakScanner.find_device_by_filter(matches, timeout=timeout)
     if not dev:
-        print(f"[BLE] Device '{TARGET_NAME}' not found. Make sure it is powered on and advertising.")
+        print(f"[BLE] Device '{TARGET_NAME}' not found after {timeout:.0f}s. Make sure it is powered on and advertising.", flush=True)
         sys.exit(1)
-    print(f"[BLE] Found {dev.name or TARGET_NAME} ({dev.address})")
+    print(f"[BLE] Found {dev.name or TARGET_NAME} ({dev.address})", flush=True)
     return dev
+
+
+async def find_dfu(timeout=30.0):
+    def matches(device, adv):
+        name = (device.name or adv.local_name or "")
+        return (
+            name == "AdaDFU"
+            or any("1530" in u.lower() for u in (adv.service_uuids or []))
+            or device.address.upper() == DFU_MAC
+        )
+
+    return await BleakScanner.find_device_by_filter(matches, timeout=timeout)
 
 
 async def run_gatt_status():
@@ -253,7 +268,7 @@ DFU_CTRL_UUID = "00001531-1212-efde-1523-785feabcd123"
 DFU_PKT_UUID  = "00001532-1212-efde-1523-785feabcd123"
 
 
-async def run_nrf_ble_ota(zip_path: str, retries=1):
+async def run_nrf_ble_ota(zip_path: str, retries=1, scan_timeout=15.0):
     import json
     import zipfile
 
@@ -261,13 +276,13 @@ async def run_nrf_ble_ota(zip_path: str, retries=1):
         manifest = json.loads(zf.read("manifest.json").decode("utf-8"))["manifest"]["application"]
         init_pkt = zf.read(manifest["dat_file"])
         fw_bin = zf.read(manifest["bin_file"])
-    print(f"[OTA] Loaded {zip_path}: bin={len(fw_bin)} bytes, dat={len(init_pkt)} bytes")
+    print(f"[OTA] Loaded {zip_path}: bin={len(fw_bin)} bytes, dat={len(init_pkt)} bytes", flush=True)
 
     # Step 1: Check if already in AdaDFU bootloader, otherwise trigger DFU from OT-MITM
-    dfu_dev = await BleakScanner.find_device_by_name("AdaDFU", timeout=6.0)
+    dfu_dev = await find_dfu(timeout=4.0)
     if not dfu_dev:
-        dev = await find_target()
-        print(f"[OTA] Triggering BLE DFU mode on {dev.name or TARGET_NAME} ({dev.address})...")
+        dev = await find_target(timeout=scan_timeout)
+        print(f"[OTA] Triggering BLE DFU mode on {dev.name or TARGET_NAME} ({dev.address})...", flush=True)
         try:
             async with BleakClient(dev) as client:
                 await client.start_notify(DFU_CTRL_UUID, lambda _s, _d: None)
@@ -275,13 +290,13 @@ async def run_nrf_ble_ota(zip_path: str, retries=1):
         except Exception:
             pass  # Expected disconnect when nRF52 reboots into AdaDFU
         await asyncio.sleep(2.0)
-        print("[OTA] Scanning for 'AdaDFU' bootloader...")
-        dfu_dev = await BleakScanner.find_device_by_name("AdaDFU", timeout=12.0)
+        print("[OTA] Scanning for 'AdaDFU' bootloader (up to 30s)...", flush=True)
+        dfu_dev = await find_dfu(timeout=30.0)
         if not dfu_dev:
-            print("[OTA] Could not find 'AdaDFU' device after reboot.")
+            print("[OTA] Could not find 'AdaDFU' device after reboot.", flush=True)
             sys.exit(1)
 
-    print(f"[OTA] Connecting to bootloader {dfu_dev.name} ({dfu_dev.address})...")
+    print(f"[OTA] Connecting to bootloader {dfu_dev.name or 'AdaDFU'} ({dfu_dev.address})...", flush=True)
     resp_q = asyncio.Queue()
 
     def on_ctrl(_sender, data: bytearray):
@@ -369,7 +384,7 @@ async def run_nrf_ble_ota(zip_path: str, retries=1):
 
     if need_retry:
         await asyncio.sleep(3.0)
-        await run_nrf_ble_ota(zip_path, retries=retries - 1)
+        await run_nrf_ble_ota(zip_path, retries=retries - 1, scan_timeout=scan_timeout)
 
 
 async def run_ble_console(duration_s=None, initial_cmd=None):
@@ -437,8 +452,15 @@ def main():
                     i += 1
             asyncio.run(run_ble_console(dur, init_cmd))
         elif args[0] == "ota":
-            zp = args[1] if len(args) >= 2 else r".pio\build\xiao_nrf52840\firmware.zip"
-            asyncio.run(run_nrf_ble_ota(zp))
+            zp = r".pio\build\xiao_nrf52840\firmware.zip"
+            scan_to = 15.0
+            i = 1
+            while i < len(args):
+                if args[i] == "--timeout" and i + 1 < len(args):
+                    scan_to = float(args[i + 1]); i += 2
+                else:
+                    zp = args[i]; i += 1
+            asyncio.run(run_nrf_ble_ota(zp, scan_timeout=scan_to))
         elif args[0] == "cmd" and len(args) == 5:
             asyncio.run(run_gatt_cmd(args[1], args[2], args[3], args[4]))
         else:

@@ -345,9 +345,11 @@ static volatile uint8_t pendingBeaconLen = 0;
 static uint8_t          pendingGatt[64];
 static volatile uint8_t pendingGattLen   = 0;
 
-static uint8_t  bthomePacketId = 0;
-static uint8_t  lastBeaconSeq  = 0;
-static uint32_t lastAdvMs      = 0;
+static uint8_t  bthomePacketId  = 0;
+static uint8_t  lastBeaconSeq   = 0;
+static uint32_t lastAdvMs       = 0;
+static uint32_t lastTempsAdvMs  = 0;
+static uint32_t lastBoilerAdvMs = 0;
 
 static void onBleScanRx(ble_gap_evt_adv_report_t* report) {
   uint8_t buf[31];
@@ -494,7 +496,6 @@ struct BthomeSnap {
   float   roomSet    = 0.0f;
 };
 static BthomeSnap lastSnap;
-static uint32_t   lastForceAdvMs = 0;
 static bool       lastSentTemps  = false;
 
 static inline bool diffGe(float a, float b, float thr) {
@@ -504,6 +505,9 @@ static inline bool diffGe(float a, float b, float thr) {
 
 static void updateBTHomeAdvertising(uint32_t nowMs, int8_t forceType = -1) {
   if (Bluefruit.connected()) return; // Never mutate advertising while peripheral slot is connected
+
+  uint32_t ts = nowMs ? nowMs : 1UL;
+  lastAdvMs = ts;
 
   uint8_t svcData[28];
   // 16-bit Service Data UUID 0xFCD2 (little-endian: 0xD2, 0xFC) + alternating/event BTHome v2 payload
@@ -519,12 +523,14 @@ static void updateBTHomeAdvertising(uint32_t nowMs, int8_t forceType = -1) {
 
   lastSnap.valid = true;
   if (isTemps) {
+    lastTempsAdvMs   = ts;
     lastSnap.boilerT = mitm.cache.boilerTemp;
     lastSnap.dhwT    = mitm.cache.dhwTemp;
     lastSnap.roomT   = mitm.cache.roomTemp;
     lastSnap.tSet    = mitm.cache.tSet;
     lastSnap.roomSet = mitm.cache.roomSetpoint;
   } else {
+    lastBoilerAdvMs     = ts;
     lastSnap.ch         = mitm.cache.chActive;
     lastSnap.dhw        = mitm.cache.dhwActive;
     lastSnap.flame      = mitm.cache.flameOn;
@@ -552,20 +558,27 @@ static void updateBTHomeAdvertising(uint32_t nowMs, int8_t forceType = -1) {
 
 static int8_t checkBthomeChange(uint32_t nowMs) {
   if (!lastSnap.valid) return -1;
+  uint32_t sinceAdv = nowMs - lastAdvMs;
   bool boilChg = (mitm.cache.flameOn != lastSnap.flame) ||
                  (mitm.cache.chActive != lastSnap.ch) ||
                  (mitm.cache.dhwActive != lastSnap.dhw) ||
                  (mitm.cache.fault != lastSnap.fault) ||
                  (mitm.cache.faultCode != lastSnap.faultCode) ||
                  diffGe(mitm.cache.modulation, lastSnap.modulation, 5.0f);
-  if (boilChg && (nowMs - lastForceAdvMs >= 1500UL)) return 1;
+  if (boilChg && sinceAdv >= 4000UL) return 1;
 
-  bool tempChg = diffGe(mitm.cache.boilerTemp, lastSnap.boilerT, 0.25f) ||
-                 diffGe(mitm.cache.dhwTemp, lastSnap.dhwT, 0.25f) ||
-                 diffGe(mitm.cache.roomTemp, lastSnap.roomT, 0.25f) ||
-                 diffGe(mitm.cache.tSet, lastSnap.tSet, 0.25f) ||
-                 diffGe(mitm.cache.roomSetpoint, lastSnap.roomSet, 0.25f);
-  if (tempChg && (nowMs - lastForceAdvMs >= 2000UL)) return 0;
+  bool boilerDue = (lastBoilerAdvMs == 0) || (nowMs - lastBoilerAdvMs >= 25000UL);
+  if (boilerDue && sinceAdv >= 8000UL) return 1;
+
+  bool tempsDue = (lastTempsAdvMs == 0) || (nowMs - lastTempsAdvMs >= 25000UL);
+  if (tempsDue && sinceAdv >= 8000UL) return 0;
+
+  bool tempChg = diffGe(mitm.cache.boilerTemp, lastSnap.boilerT, 0.4f) ||
+                 diffGe(mitm.cache.dhwTemp, lastSnap.dhwT, 0.4f) ||
+                 diffGe(mitm.cache.roomTemp, lastSnap.roomT, 0.4f) ||
+                 diffGe(mitm.cache.tSet, lastSnap.tSet, 0.4f) ||
+                 diffGe(mitm.cache.roomSetpoint, lastSnap.roomSet, 0.4f);
+  if (tempChg && sinceAdv >= 8000UL) return 0;
 
   return -1;
 }
@@ -713,8 +726,6 @@ void loop() {
   } else {
     int8_t chg = Bluefruit.connected() ? -1 : checkBthomeChange(now);
     if (chg >= 0) {
-      lastForceAdvMs = now;
-      lastAdvMs = now;
       updateBTHomeAdvertising(now, chg);
     } else if (now - lastAdvMs >= 30000UL) {
       lastAdvMs = now;
