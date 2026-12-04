@@ -19,6 +19,9 @@ static const uint8_t OT_ID_SLAVE_CONFIG     = 3;
 static const uint8_t OT_ID_REMOTE_CMD       = 4;   // Remote command (HB=1 -> boiler lockout reset)
 static const uint8_t OT_ID_FAULT_FLAGS      = 5;
 static const uint8_t OT_ID_RBP_FLAGS        = 6;   // Remote Boiler Parameter flags
+static const uint8_t OT_ID_TSP_COUNT        = 10;  // Number of TSP parameters supported
+static const uint8_t OT_ID_FHB_COUNT        = 12;  // Size of Fault History Buffer
+static const uint8_t OT_ID_FHB_ENTRY        = 13;  // Fault History Buffer entry
 static const uint8_t OT_ID_MAX_REL_MOD      = 14;
 static const uint8_t OT_ID_MAX_CAP_MIN_MOD  = 15;  // Max kW (HB) & Min modulation % (LB)
 static const uint8_t OT_ID_ROOM_SETPOINT    = 16;
@@ -31,10 +34,15 @@ static const uint8_t OT_ID_DHW_TEMP         = 26;  // Hot water temp C (f8.8)
 static const uint8_t OT_ID_OUTSIDE_TEMP     = 27;
 static const uint8_t OT_ID_RETURN_TEMP      = 28;  // Return temp C (f8.8)
 static const uint8_t OT_ID_EXHAUST_TEMP     = 33;  // Exhaust temp C (int16)
+static const uint8_t OT_ID_FAN_SPEED        = 35;  // Boiler fan speed setpoint (HB) & actual (LB) Hz
+static const uint8_t OT_ID_FLAME_CURRENT    = 36;  // Electrical current through burner flame (f8.8 uA)
 static const uint8_t OT_ID_DHW_BOUNDS       = 48;
 static const uint8_t OT_ID_CH_BOUNDS        = 49;
 static const uint8_t OT_ID_DHW_SETPOINT     = 56;
 static const uint8_t OT_ID_MAX_CH_SETPOINT  = 57;
+static const uint8_t OT_ID_OEM_77           = 77;  // Immergas OEM diagnostic 77
+static const uint8_t OT_ID_OEM_85           = 85;  // Immergas OEM diagnostic 85
+static const uint8_t OT_ID_OEM_101          = 101; // Immergas OEM diagnostic 101
 static const uint8_t OT_ID_OEM_DIAG         = 115; // OEM diagnostic code (uint16)
 static const uint8_t OT_ID_BURNER_STARTS    = 116; // Burner starts counter
 static const uint8_t OT_ID_BURNER_HOURS     = 120; // Burner operation hours
@@ -111,6 +119,9 @@ static inline const char* otIdName(uint8_t id) {
     case OT_ID_REMOTE_CMD:      return "RemCmd";
     case OT_ID_FAULT_FLAGS:     return "Fault";
     case OT_ID_RBP_FLAGS:       return "RBPFlags";
+    case OT_ID_TSP_COUNT:       return "TSPCount";
+    case OT_ID_FHB_COUNT:       return "FHBCount";
+    case OT_ID_FHB_ENTRY:       return "FHBEntry";
     case OT_ID_MAX_REL_MOD:     return "MaxMod";
     case OT_ID_MAX_CAP_MIN_MOD: return "CapMod";
     case OT_ID_ROOM_SETPOINT:   return "RoomSet";
@@ -123,10 +134,15 @@ static inline const char* otIdName(uint8_t id) {
     case OT_ID_OUTSIDE_TEMP:    return "OutT";
     case OT_ID_RETURN_TEMP:     return "ReturnT";
     case OT_ID_EXHAUST_TEMP:    return "ExhaustT";
+    case OT_ID_FAN_SPEED:       return "FanSpeed";
+    case OT_ID_FLAME_CURRENT:   return "FlameCur";
     case OT_ID_DHW_BOUNDS:      return "DhwBounds";
     case OT_ID_CH_BOUNDS:       return "ChBounds";
     case OT_ID_DHW_SETPOINT:    return "DhwSet";
     case OT_ID_MAX_CH_SETPOINT: return "MaxChSet";
+    case OT_ID_OEM_77:          return "OEM77";
+    case OT_ID_OEM_85:          return "OEM85";
+    case OT_ID_OEM_101:         return "OEM101";
     case OT_ID_OEM_DIAG:        return "OemDiag";
     case OT_ID_BURNER_STARTS:   return "BurnCnt";
     case OT_ID_BURNER_HOURS:    return "BurnHrs";

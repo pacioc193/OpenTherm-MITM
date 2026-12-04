@@ -76,6 +76,14 @@ struct BoilerCache {
   uint16_t burnerHours    = 0;
   uint8_t  maxKw          = 24;
   uint8_t  minModPct      = 15;
+  uint16_t slaveConfig    = 0;
+  uint8_t  fanSetHz       = 0;
+  uint8_t  fanActualHz    = 0;
+  float    flameCurrent   = 0.0f;
+  uint8_t  fhbLastFault   = 0;
+  uint16_t oem77          = 0;
+  uint16_t oem85          = 0;
+  uint16_t oem101         = 0;
   uint32_t lastThermFrame = 0;
   uint32_t lastBoilFrame  = 0;
 };
@@ -124,7 +132,7 @@ struct OpenThermMitm {
   // Extra boiler-side commands & optional background polling of non-thermostat IDs
   bool     pendingReset   = false;
   int16_t  pendingProbeId = -1;
-  bool     extraPoll      = false;
+  bool     extraPoll      = true;
   uint8_t  extraPollIdx   = 0;
   uint32_t lastExtraMs    = 0;
   uint32_t lastBoilerTxMs = 0;
@@ -384,6 +392,16 @@ struct OpenThermMitm {
       case OT_ID_BURNER_STARTS: cache.burnerStarts = rep.value; break;
       case OT_ID_BURNER_HOURS:  cache.burnerHours  = rep.value; break;
       case OT_ID_FAULT_FLAGS:   cache.faultCode    = (uint8_t)(rep.value & 0xFF); break;
+      case OT_ID_SLAVE_CONFIG:  cache.slaveConfig  = rep.value; break;
+      case OT_ID_FAN_SPEED:
+        cache.fanSetHz    = (uint8_t)((rep.value >> 8) & 0xFF);
+        cache.fanActualHz = (uint8_t)(rep.value & 0xFF);
+        break;
+      case OT_ID_FLAME_CURRENT: cache.flameCurrent = otToFloat(rep.value); break;
+      case OT_ID_FHB_ENTRY:     cache.fhbLastFault = (uint8_t)(rep.value & 0xFF); break;
+      case OT_ID_OEM_77:        cache.oem77        = rep.value; break;
+      case OT_ID_OEM_85:        cache.oem85        = rep.value; break;
+      case OT_ID_OEM_101:       cache.oem101       = rep.value; break;
       default: break;
     }
   }
@@ -491,10 +509,10 @@ struct OpenThermMitm {
         uint8_t pid = (uint8_t)pendingProbeId;
         pendingProbeId = -1;
         extraFrame = otEncode(OT_MSG_READ_DATA, pid, 0x0000);
-      } else if (extraPoll && mode == MODE_MITM && (nowMs - lastExtraMs >= 15000UL)) {
+      } else if (extraPoll && mode == MODE_MITM && (nowMs - lastExtraMs >= 2500UL)) {
         static const uint8_t EXTRA_IDS[] = {
-          OT_ID_MAX_CAP_MIN_MOD, OT_ID_DHW_FLOW, OT_ID_EXHAUST_TEMP,
-          OT_ID_OEM_DIAG, OT_ID_BURNER_STARTS, OT_ID_BURNER_HOURS
+          OT_ID_FAN_SPEED, OT_ID_FLAME_CURRENT, OT_ID_FHB_ENTRY,
+          OT_ID_OEM_77, OT_ID_OEM_85, OT_ID_OEM_101
         };
         uint8_t eid = EXTRA_IDS[extraPollIdx % (sizeof(EXTRA_IDS) / sizeof(EXTRA_IDS[0]))];
         extraPollIdx++;

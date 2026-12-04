@@ -346,10 +346,10 @@ static uint8_t          pendingGatt[64];
 static volatile uint8_t pendingGattLen   = 0;
 
 static uint8_t  bthomePacketId  = 0;
+static uint8_t  bthomeSlot      = 0;
 static uint8_t  lastBeaconSeq   = 0;
 static uint32_t lastAdvMs       = 0;
-static uint32_t lastTempsAdvMs  = 0;
-static uint32_t lastBoilerAdvMs = 0;
+static uint32_t lastStatMs      = 0;
 
 static void onBleScanRx(ble_gap_evt_adv_report_t* report) {
   uint8_t buf[31];
@@ -442,12 +442,12 @@ static void buildPowerReport(char* out, size_t maxLen, uint32_t nowMs) {
   uint64_t pwmUs = (uint64_t)pwrPwmTxCnt * 34000ULL;
   if (pwmUs > upUs) pwmUs = upUs;
 
-  // nRF52840 PS v1.1 (3.0V, DC-DC ON): base=12uA, cpu=3300uA, pwm+hfint=400uA, scan 1.25%=58uA
+  // nRF52840 PS v1.1 (3.0V, DC-DC ON): base=12uA, cpu=3300uA, pwm+hfint=400uA, scan 2.5%=115uA, adv 100ms +4dBm=70uA
   uint32_t uaBase = 12;
   uint32_t uaCpu  = (uint32_t)((3300ULL * cpuUs) / upUs);
   uint32_t uaPwm  = (uint32_t)((400ULL * pwmUs) / upUs);
-  uint32_t uaScan = 58;
-  uint32_t uaAdv  = Bluefruit.connected() ? 35 : 10;
+  uint32_t uaScan = 115;
+  uint32_t uaAdv  = Bluefruit.connected() ? 45 : 70;
   uint32_t estUa  = uaBase + uaCpu + uaPwm + uaScan + uaAdv;
   uint32_t months = (estUa > 0) ? (2500000UL / (estUa * 720UL)) : 99UL; // 2xAA 2500 mAh
 
@@ -481,106 +481,48 @@ static inline void feedWatchdog() {
   NRF_WDT->RR[0] = WDT_RR_RR_Reload;
 }
 
-struct BthomeSnap {
-  bool    valid      = false;
-  bool    ch         = false;
-  bool    dhw        = false;
-  bool    flame      = false;
-  bool    fault      = false;
-  uint8_t faultCode  = 0;
-  float   modulation = 0.0f;
-  float   boilerT    = 0.0f;
-  float   dhwT       = 0.0f;
-  float   roomT      = 0.0f;
-  float   tSet       = 0.0f;
-  float   roomSet    = 0.0f;
-};
-static BthomeSnap lastSnap;
-static bool       lastSentTemps  = false;
-
-static inline bool diffGe(float a, float b, float thr) {
-  float d = a - b;
-  return (d < 0.0f ? -d : d) >= thr;
-}
-
-static void updateBTHomeAdvertising(uint32_t nowMs, int8_t forceType = -1) {
+static void updateBTHomeAdvertising(uint32_t nowMs) {
   if (Bluefruit.connected()) return; // Never mutate advertising while peripheral slot is connected
 
-  uint32_t ts = nowMs ? nowMs : 1UL;
-  lastAdvMs = ts;
+  lastAdvMs = nowMs;
 
   uint8_t svcData[28];
-  // 16-bit Service Data UUID 0xFCD2 (little-endian: 0xD2, 0xFC) + alternating/event BTHome v2 payload
+  // 16-bit Service Data UUID 0xFCD2 (little-endian: 0xD2, 0xFC) + 4-slot 21-byte BTHome v2 payload
   svcData[0] = 0xD2;
   svcData[1] = 0xFC;
   ++bthomePacketId;
-  bool isTemps = (forceType == 0) ? true : (forceType == 1 ? false : !lastSentTemps);
-  lastSentTemps = isTemps;
+  uint8_t slot = bthomeSlot;
+  bthomeSlot = (bthomeSlot + 1U) & 3U;
 
-  size_t n = isTemps
-      ? buildBTHomeTemps(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache)
-      : buildBTHomeBoiler(svcData + 2, sizeof(svcData) - 2, bthomePacketId, getCachedBatteryPct(nowMs), mitm.cache);
-
-  lastSnap.valid = true;
-  if (isTemps) {
-    lastTempsAdvMs   = ts;
-    lastSnap.boilerT = mitm.cache.boilerTemp;
-    lastSnap.dhwT    = mitm.cache.dhwTemp;
-    lastSnap.roomT   = mitm.cache.roomTemp;
-    lastSnap.tSet    = mitm.cache.tSet;
-    lastSnap.roomSet = mitm.cache.roomSetpoint;
+  size_t n = 0;
+  if (slot == 0) {
+    n = buildBTHomeTemps(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache);
+  } else if (slot == 1) {
+    n = buildBTHomeBoiler(svcData + 2, sizeof(svcData) - 2, bthomePacketId, getCachedBatteryPct(nowMs), mitm.cache);
+  } else if (slot == 2) {
+    uint32_t vdd = pwrLastVddMv ? pwrLastVddMv : 3000UL;
+    n = buildBTHomeExtra(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache,
+                         (uint8_t)mitm.mode, mitm.cmd.active, vdd);
   } else {
-    lastBoilerAdvMs     = ts;
-    lastSnap.ch         = mitm.cache.chActive;
-    lastSnap.dhw        = mitm.cache.dhwActive;
-    lastSnap.flame      = mitm.cache.flameOn;
-    lastSnap.fault      = mitm.cache.fault;
-    lastSnap.faultCode  = mitm.cache.faultCode;
-    lastSnap.modulation = mitm.cache.modulation;
+    uint16_t uptimeMin = (uint16_t)((nowMs / 60000UL) & 0xFFFFU);
+    n = buildBTHomeOem(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache, uptimeMin);
   }
 
   if (Bluefruit.Advertising.isRunning()) {
     Bluefruit.Advertising.stop();
-    delay(15); // Let SoftDevice finish any active radio event before modifying _data[]
+    delay(8); // Let SoftDevice finish any active radio event before modifying _data[]
   }
   Bluefruit.Advertising.clearData();
   Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
-  Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, svcData, 2 + n); // Both packets are 18B (+3B flags = 25B total)
+  Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, svcData, 2 + n); // All 4 packets are 21B (+3B flags = 28B total)
   Bluefruit.ScanResponse.clearData();
   Bluefruit.ScanResponse.addName();
   Bluefruit.Advertising.restartOnDisconnect(true);
-  Bluefruit.Advertising.setInterval(2400, 3200); // 1.5 s .. 2.0 s (ultra low power on 2xAA)
+  Bluefruit.Advertising.setInterval(160, 192); // 100 ms .. 120 ms (~9-10 broadcasts per 1s slot)
   if (!Bluefruit.Advertising.start(0)) {
     delay(25);
     Bluefruit.Advertising.start(0);
   }
-}
-
-static int8_t checkBthomeChange(uint32_t nowMs) {
-  if (!lastSnap.valid) return -1;
-  uint32_t sinceAdv = nowMs - lastAdvMs;
-  bool boilChg = (mitm.cache.flameOn != lastSnap.flame) ||
-                 (mitm.cache.chActive != lastSnap.ch) ||
-                 (mitm.cache.dhwActive != lastSnap.dhw) ||
-                 (mitm.cache.fault != lastSnap.fault) ||
-                 (mitm.cache.faultCode != lastSnap.faultCode) ||
-                 diffGe(mitm.cache.modulation, lastSnap.modulation, 5.0f);
-  if (boilChg && sinceAdv >= 4000UL) return 1;
-
-  bool boilerDue = (lastBoilerAdvMs == 0) || (nowMs - lastBoilerAdvMs >= 25000UL);
-  if (boilerDue && sinceAdv >= 8000UL) return 1;
-
-  bool tempsDue = (lastTempsAdvMs == 0) || (nowMs - lastTempsAdvMs >= 25000UL);
-  if (tempsDue && sinceAdv >= 8000UL) return 0;
-
-  bool tempChg = diffGe(mitm.cache.boilerTemp, lastSnap.boilerT, 0.4f) ||
-                 diffGe(mitm.cache.dhwTemp, lastSnap.dhwT, 0.4f) ||
-                 diffGe(mitm.cache.roomTemp, lastSnap.roomT, 0.4f) ||
-                 diffGe(mitm.cache.tSet, lastSnap.tSet, 0.4f) ||
-                 diffGe(mitm.cache.roomSetpoint, lastSnap.roomSet, 0.4f);
-  if (tempChg && sinceAdv >= 8000UL) return 0;
-
-  return -1;
 }
 
 static void setupBle() {
@@ -588,7 +530,7 @@ static void setupBle() {
   Bluefruit.configPrphBandwidth(BANDWIDTH_MAX); // Larger MTU so full OpenTherm log lines fit in 1 notify
   Bluefruit.begin(1, 1); // 1 peripheral (BTHome/GATT/DFU) + 1 central (Shelly beacon scanner)
   sd_power_dcdc_mode_set(NRF_POWER_DCDC_ENABLE); // Enable internal DC-DC (~35-40% radio/CPU savings)
-  Bluefruit.setTxPower(0);
+  Bluefruit.setTxPower(4);
   Bluefruit.setName("OT-MITM");
 
   // Enable Adafruit/Nordic BLE DFU service for wireless Bluetooth OTA updates
@@ -607,13 +549,14 @@ static void setupBle() {
   otStatChar.setMaxLen(96);
   otStatChar.begin();
 
-  // Passive ultra-low-power scanner for Shelly 3x BLE.advertiseOnce() burst (~9.5s)
+  // Passive scanner for Shelly 3x BLE.advertiseOnce() burst (~9.5s)
   Bluefruit.Scanner.setRxCallback(onBleScanRx);
   Bluefruit.Scanner.restartOnDisconnect(true);
-  Bluefruit.Scanner.setInterval(6400, 80); // 50ms window every 4.0s (1.25% duty cycle, ~58 uA; >=2 windows in 9.5s)
+  Bluefruit.Scanner.setInterval(3200, 80); // 50ms window every 2.0s (2.5% duty cycle)
   Bluefruit.Scanner.useActiveScan(false);
   Bluefruit.Scanner.start(0);
 
+  getCachedBatteryPct(millis()); // Populate pwrLastVddMv immediately on boot
   updateBTHomeAdvertising(millis());
 }
 
@@ -719,30 +662,24 @@ void loop() {
   // 3) Process OpenTherm frames & MITM / Fake Boiler / Scanner state machine
   mitm.loop(now);
 
-  // 4) Self-healing advertising, instant event-driven BTHome push & 30s heartbeat
-  if (!Bluefruit.connected() && !Bluefruit.Advertising.isRunning()) {
-    lastAdvMs = now;
-    updateBTHomeAdvertising(now, -1);
-  } else {
-    int8_t chg = Bluefruit.connected() ? -1 : checkBthomeChange(now);
-    if (chg >= 0) {
-      updateBTHomeAdvertising(now, chg);
-    } else if (now - lastAdvMs >= 30000UL) {
-      lastAdvMs = now;
-      if (!Bluefruit.connected()) {
-        updateBTHomeAdvertising(now, -1);
-      }
-      char stat[48];
-      otBuildGattStatus(stat, sizeof(stat), mitm);
-      otStatChar.write(stat);
-    }
+  // 4) Fixed 1-second 4-packet round-robin BTHome v2 rotation & 10s GATT status refresh
+  if (!Bluefruit.connected() && (!Bluefruit.Advertising.isRunning() || (now - lastAdvMs >= 1000UL))) {
+    updateBTHomeAdvertising(now);
+  }
+  if (now - lastStatMs >= 10000UL) {
+    lastStatMs = now;
+    char stat[48];
+    otBuildGattStatus(stat, sizeof(stat), mitm);
+    otStatChar.write(stat);
   }
 
   // 5) Event-driven FreeRTOS tickless sleep (GPIOTE PORT ISR / BLE commands wake immediately)
-  uint32_t nextAdvIn = (now - lastAdvMs >= 30000UL) ? 0UL : (30000UL - (now - lastAdvMs));
+  uint32_t nextAdvIn = Bluefruit.connected()
+      ? 1000UL
+      : ((now - lastAdvMs >= 1000UL) ? 0UL : (1000UL - (now - lastAdvMs)));
   uint32_t sleepMs = (mitm.scanActive || mitm.extraWaiting || mitm.pendingReset || mitm.pendingProbeId >= 0)
       ? 20UL
-      : (nextAdvIn > 30000UL ? 30000UL : nextAdvIn);
+      : (nextAdvIn > 1000UL ? 1000UL : nextAdvIn);
 
   if (sleepMs > 0 &&
       !mitm.thermRx.frameReady && !mitm.boilerRx.frameReady &&

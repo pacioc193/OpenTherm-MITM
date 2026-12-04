@@ -41,7 +41,7 @@ MODE_MAP = {"fake": 0, "mirror": 1, "mitm": 2, "keep": 0xFF}
 def decode_bthome_v2(data: bytes):
     if not data or (data[0] & 0xE0) != 0x40:
         return None
-    out = {"packet_id": None, "temps": []}
+    out = {"packet_id": None, "temps": [], "distances": [], "voltages": []}
     i = 1
     while i < len(data):
         oid = data[i]
@@ -56,6 +56,9 @@ def decode_bthome_v2(data: bytes):
         elif oid == 0x04 and i + 2 < len(data):
             raw = data[i] | (data[i + 1] << 8) | (data[i + 2] << 16)
             out["bar"] = raw / 100000.0; i += 3
+        elif oid == 0x0B and i + 2 < len(data):
+            raw = data[i] | (data[i + 1] << 8) | (data[i + 2] << 16)
+            out["power_w"] = raw / 100.0; i += 3
         elif oid == 0x0F and i < len(data):
             out["ch"] = bool(data[i]); i += 1
         elif oid == 0x10 and i < len(data):
@@ -68,13 +71,26 @@ def decode_bthome_v2(data: bytes):
             out["mod"] = data[i]; i += 1
         elif oid == 0x3D and i + 1 < len(data):
             out["fault_code"] = struct.unpack_from("<H", data, i)[0]; i += 2
+        elif oid == 0x3F and i + 1 < len(data):
+            raw = struct.unpack_from("<h", data, i)[0]
+            out["rotation"] = raw / 10.0; i += 2
+        elif oid == 0x40 and i + 1 < len(data):
+            out["distances"].append(struct.unpack_from("<H", data, i)[0]); i += 2
+        elif oid == 0x43 and i + 1 < len(data):
+            out["current"] = struct.unpack_from("<H", data, i)[0] / 1000.0; i += 2
+        elif oid == 0x44 and i + 1 < len(data):
+            out["speed"] = struct.unpack_from("<H", data, i)[0] / 100.0; i += 2
+        elif oid == 0x46 and i < len(data):
+            out["uv"] = data[i] / 10.0; i += 1
+        elif oid == 0x4A and i + 1 < len(data):
+            out["voltages"].append(struct.unpack_from("<H", data, i)[0] / 10.0); i += 2
         else:
             break
     return out
 
 
 async def run_bthome_reader():
-    print(f"[BLE] Listening for dual BTHome v2 (0xFCD2) packets from '{TARGET_NAME}' (Ctrl+C to stop)...")
+    print(f"[BLE] Listening for 4-packet BTHome v2 (0xFCD2) from '{TARGET_NAME}' (Ctrl+C to stop)...")
     last_pkt = {}
 
     def on_detect(device, adv):
@@ -90,7 +106,7 @@ async def run_bthome_reader():
         last_pkt[device.address] = parsed["packet_id"]
         name = device.name or adv.local_name or TARGET_NAME
         if parsed["temps"]:
-            labels = ["BoilerT", "DhwT", "RoomT", "TSet", "RoomSet"]
+            labels = ["BoilerT", "DhwT", "RoomT", "TSet", "RoomSet", "DhwSet"]
             t_str = "  ".join(
                 f"{labels[idx] if idx < len(labels) else f'T{idx}'}={val:.2f}C"
                 for idx, val in enumerate(parsed["temps"])
@@ -99,14 +115,36 @@ async def run_bthome_reader():
                 f"[TEMPS  | {name} {device.address} | {adv.rssi} dBm] pkt={parsed['packet_id']:3d}  {t_str}",
                 flush=True,
             )
-        else:
+        elif "battery" in parsed:
             print(
                 f"[BOILER | {name} {device.address} | {adv.rssi} dBm] pkt={parsed['packet_id']:3d}  "
                 f"CH={'ON' if parsed.get('ch') else 'off'}  "
                 f"DHW={'ON' if parsed.get('dhw') else 'off'}  "
                 f"Flame={'ON' if parsed.get('flame') else 'off'}  "
                 f"Fault={'ON' if parsed.get('fault') else 'off'}(E{parsed.get('fault_code',0):03d})  "
-                f"Mod={parsed.get('mod',0)}%  Bar={parsed.get('bar',0.0):.2f}  Bat={parsed.get('battery',0)}%",
+                f"Mod={parsed.get('mod',0)}%  FlameCur={parsed.get('current',0.0):.2f}  Bat={parsed.get('battery',0)}%",
+                flush=True,
+            )
+        elif "power_w" in parsed:
+            volts = parsed.get("voltages", [])
+            vdd = volts[0] if len(volts) > 0 else 0.0
+            max_mod = volts[1] if len(volts) > 1 else 0.0
+            print(
+                f"[EXTRA  | {name} {device.address} | {adv.rssi} dBm] pkt={parsed['packet_id']:3d}  "
+                f"Power={parsed.get('power_w',0.0):.0f}W  FanSet={parsed.get('rotation',0.0):.0f}Hz  "
+                f"FanAct={parsed.get('speed',0.0):.0f}Hz  MITM={parsed.get('uv',0.0):.1f}  "
+                f"VDD={vdd:.1f}V  MaxMod={max_mod:.0f}%",
+                flush=True,
+            )
+        elif parsed.get("distances"):
+            d = parsed["distances"]
+            labels = ["FHB", "OEM77", "OEM85", "OEM101", "SlaveCfg", "UpMin"]
+            o_str = "  ".join(
+                f"{labels[idx] if idx < len(labels) else f'D{idx}'}={val}"
+                for idx, val in enumerate(d)
+            )
+            print(
+                f"[OEM    | {name} {device.address} | {adv.rssi} dBm] pkt={parsed['packet_id']:3d}  {o_str}",
                 flush=True,
             )
 
