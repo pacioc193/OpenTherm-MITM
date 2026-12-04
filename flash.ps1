@@ -20,7 +20,7 @@ if (-not (Get-Command pio -ErrorAction SilentlyContinue)) {
 }
 
 if ($Target -eq "monitor") {
-    pio device monitor -b 115200
+    pio device monitor -b 921600
     exit 0
 }
 

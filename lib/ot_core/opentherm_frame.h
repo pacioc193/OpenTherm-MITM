@@ -40,9 +40,9 @@ static const uint8_t OT_ID_DHW_BOUNDS       = 48;
 static const uint8_t OT_ID_CH_BOUNDS        = 49;
 static const uint8_t OT_ID_DHW_SETPOINT     = 56;
 static const uint8_t OT_ID_MAX_CH_SETPOINT  = 57;
-static const uint8_t OT_ID_OEM_77           = 77;  // Immergas OEM diagnostic 77
-static const uint8_t OT_ID_OEM_85           = 85;  // Immergas OEM diagnostic 85
-static const uint8_t OT_ID_OEM_101          = 101; // Immergas OEM diagnostic 101
+static const uint8_t OT_ID_MOD_REQ          = 77;  // Immergas: requested burner modulation % (f8.8, tracks ID 17)
+static const uint8_t OT_ID_FAN_RPM          = 85;  // Immergas: actual fan speed in RPM (uint16, ~= ID 35 Hz x 60)
+static const uint8_t OT_ID_OEM_101          = 101; // Immergas OEM 101 (meaning unknown, always 0 so far)
 static const uint8_t OT_ID_OEM_DIAG         = 115; // OEM diagnostic code (uint16)
 static const uint8_t OT_ID_BURNER_STARTS    = 116; // Burner starts counter
 static const uint8_t OT_ID_BURNER_HOURS     = 120; // Burner operation hours
@@ -140,8 +140,8 @@ static inline const char* otIdName(uint8_t id) {
     case OT_ID_CH_BOUNDS:       return "ChBounds";
     case OT_ID_DHW_SETPOINT:    return "DhwSet";
     case OT_ID_MAX_CH_SETPOINT: return "MaxChSet";
-    case OT_ID_OEM_77:          return "OEM77";
-    case OT_ID_OEM_85:          return "OEM85";
+    case OT_ID_MOD_REQ:         return "ModReq%";
+    case OT_ID_FAN_RPM:         return "FanRpm";
     case OT_ID_OEM_101:         return "OEM101";
     case OT_ID_OEM_DIAG:        return "OemDiag";
     case OT_ID_BURNER_STARTS:   return "BurnCnt";

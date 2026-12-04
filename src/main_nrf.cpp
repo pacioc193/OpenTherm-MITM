@@ -487,21 +487,26 @@ static void updateBTHomeAdvertising(uint32_t nowMs) {
   lastAdvMs = nowMs;
 
   uint8_t svcData[28];
-  // 16-bit Service Data UUID 0xFCD2 (little-endian: 0xD2, 0xFC) + 3-slot 24-byte BTHome v2 payload
+  // 16-bit Service Data UUID 0xFCD2 (little-endian: 0xD2, 0xFC) + 3-slot BTHome v2 payload (<= 24 B)
   svcData[0] = 0xD2;
   svcData[1] = 0xFC;
-  ++bthomePacketId;
-  uint8_t slot = bthomeSlot;
-  bthomeSlot = (bthomeSlot + 1U) % 3U;
 
+  // Pick the next slot whose OpenTherm data is already known (no boot-time zeros in Home Assistant)
   size_t n = 0;
-  if (slot == 0) {
-    uint32_t vdd = pwrLastVddMv ? pwrLastVddMv : 3000UL;
-    n = buildBTHomeTemps(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache, vdd);
-  } else if (slot == 1) {
-    n = buildBTHomeBoiler(svcData + 2, sizeof(svcData) - 2, bthomePacketId, getCachedBatteryPct(nowMs), mitm.cache);
-  } else {
-    n = buildBTHomeCounts(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache, mitm.cmd.active);
+  for (uint8_t tries = 0; tries < 3 && n == 0; tries++) {
+    uint8_t slot = bthomeSlot;
+    bthomeSlot = (bthomeSlot + 1U) % 3U;
+    if (!bthomeSlotReady(slot, mitm.cache, nowMs)) continue;
+    uint8_t pid = (uint8_t)(bthomePacketId + 1U);
+    if (slot == 0) {
+      uint32_t vdd = pwrLastVddMv ? pwrLastVddMv : 3000UL;
+      n = buildBTHomeTemps(svcData + 2, sizeof(svcData) - 2, pid, mitm.cache, vdd);
+    } else if (slot == 1) {
+      n = buildBTHomeBoiler(svcData + 2, sizeof(svcData) - 2, pid, getCachedBatteryPct(nowMs), mitm.cache);
+    } else {
+      n = buildBTHomeCounts(svcData + 2, sizeof(svcData) - 2, pid, mitm.cache, mitm.cmd.active);
+    }
+    if (n > 0) bthomePacketId = pid;
   }
 
   if (Bluefruit.Advertising.isRunning()) {
@@ -510,7 +515,9 @@ static void updateBTHomeAdvertising(uint32_t nowMs) {
   }
   Bluefruit.Advertising.clearData();
   Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
-  Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, svcData, 2 + n); // All 3 packets are 24B (+3B flags +4B AD/UUID = 31B total)
+  if (n > 0) {
+    Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, svcData, 2 + n); // <= 24B (+3B flags +4B AD/UUID <= 31B)
+  }
   Bluefruit.ScanResponse.clearData();
   Bluefruit.ScanResponse.addName();
   Bluefruit.Advertising.restartOnDisconnect(true);
@@ -658,7 +665,7 @@ void loop() {
   // 3) Process OpenTherm frames & MITM / Fake Boiler / Scanner state machine
   mitm.loop(now);
 
-  // 4) Fixed 1-second 4-packet round-robin BTHome v2 rotation & 10s GATT status refresh
+  // 4) Fixed 1-second 3-packet round-robin BTHome v2 rotation & 10s GATT status refresh
   if (!Bluefruit.connected() && (!Bluefruit.Advertising.isRunning() || (now - lastAdvMs >= 1000UL))) {
     updateBTHomeAdvertising(now);
   }
@@ -673,15 +680,9 @@ void loop() {
   uint32_t nextAdvIn = Bluefruit.connected()
       ? 1000UL
       : ((now - lastAdvMs >= 1000UL) ? 0UL : (1000UL - (now - lastAdvMs)));
-  uint32_t sleepMs = (mitm.scanActive || mitm.extraWaiting || mitm.pendingReset || mitm.pendingProbeId >= 0)
-      ? 20UL
-      : (nextAdvIn > 1000UL ? 1000UL : nextAdvIn);
-  if (mitm.extraPoll && mitm.mode == MODE_MITM && !mitm.scanActive && !mitm.extraWaiting &&
-      (now - mitm.lastExtraMs >= 2000UL)) {
-    uint32_t sinceTx = now - mitm.lastBoilerTxMs;
-    uint32_t extraIn = (sinceTx >= 130UL) ? 1UL : (132UL - sinceTx);
-    if (extraIn < sleepMs) sleepMs = extraIn;
-  }
+  uint32_t sleepMs = (nextAdvIn > 1000UL ? 1000UL : nextAdvIn);
+  uint32_t otIn = mitm.msUntilNextAction(now); // bus timeouts, idle-gap injections, extra poll, watchdog expiry
+  if (otIn < sleepMs) sleepMs = otIn;
 
   if (sleepMs > 0 &&
       !mitm.thermRx.frameReady && !mitm.boilerRx.frameReady &&

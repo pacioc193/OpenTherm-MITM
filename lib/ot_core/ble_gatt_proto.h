@@ -38,8 +38,10 @@ static inline bool otApplyKeyValue(OpenThermMitm& mitm,
   RemoteCommand& r = mitm.cmd;
 
   // MITM remote override settings
-  if      (strcmp(key, "ch")         == 0) { r.chEnable = (val != 0); c.chActive = r.chEnable; c.manualOverride = true; }
-  else if (strcmp(key, "dhw")        == 0) { r.dhwEnable = (val != 0); c.dhwActive = r.dhwEnable; c.manualOverride = true; }
+  // ch/dhw: MITM override flags; in Fake Boiler mode they also force the simulated boiler state
+  bool fake = (mitm.mode == MODE_FAKE_BOILER);
+  if      (strcmp(key, "ch")         == 0) { r.chEnable = (val != 0);  if (fake) { c.chActive = r.chEnable; c.manualOverride = true; } }
+  else if (strcmp(key, "dhw")        == 0) { r.dhwEnable = (val != 0); if (fake) { c.dhwActive = r.dhwEnable; c.manualOverride = true; } }
   else if (strcmp(key, "tset")       == 0) { r.tSet = val; }
   else if (strcmp(key, "max_mod")    == 0) { r.maxMod = val; c.maxModulation = val; }
   else if (strcmp(key, "wd")         == 0) {
@@ -83,6 +85,7 @@ static inline bool otApplyGattCommand(OpenThermMitm& mitm,
     float tSet     = data[2] * 0.5f;
     uint32_t wdSec = (uint32_t)data[3] * 60UL;
     if (wdSec > 0) mitm.setRemoteCommand(chOn, tSet, wdSec, nowMs);
+    else           mitm.cmd.active = false; // wd_min = 0 disables the override
     return true;
   }
 

@@ -280,6 +280,8 @@ const ID_DESC={
   24:'Temp. ambiente termostato',25:'Temp. mandata caldaia',26:'Temp. acqua sanitaria (ACS)',
   27:'Temp. esterna',28:'Temp. ritorno',48:'Range ACS (min-max)',49:'Range mandata (min-max)',
   56:'Setpoint ACS',57:'Max mandata riscaldamento',
+  13:'Storico guasti (ultimo codice)',35:'Ventilatore set/reale (Hz, x60 = RPM)',36:'Corrente fiamma',
+  77:'Immergas: modulazione richiesta (%)',85:'Immergas: giri ventilatore reali (RPM)',101:'Immergas OEM 101 (sconosciuto)',
   124:'Versione OpenTherm Master',125:'Versione OpenTherm Slave',126:'Versione prodotto Master',127:'Versione prodotto Slave'
 };
 
@@ -329,6 +331,9 @@ function decodeValue(id, u16, isReply){
     case 16: return 'Setpoint stanza: '+f88Val(u16)+' &deg;C';
     case 17: return 'Modulazione: '+f88Val(u16)+' %';
     case 18: return 'Pressione: '+f88Val(u16)+' bar';
+    case 35: return 'Ventola set '+(hb*60)+' RPM ('+hb+' Hz), reale '+(lb*60)+' RPM ('+lb+' Hz)';
+    case 77: return 'Modulazione richiesta: '+f88Val(u16)+' %';
+    case 85: return 'Ventola reale: '+u16+' RPM';
     case 24: return 'Temp. ambiente: '+f88Val(u16)+' &deg;C';
     case 25: return 'Temp. mandata: '+f88Val(u16)+' &deg;C';
     case 26: return 'Temp. ACS: '+f88Val(u16)+' &deg;C';
@@ -719,10 +724,22 @@ def decode_bthome_v2(data: bytes):
             out["flame"] = bool(data[i]); i += 1
         elif oid == 0x26 and i < len(data):
             out["fault"] = bool(data[i]); i += 1
+        elif oid == 0x09 and i < len(data):
+            out.setdefault("counts8", []).append(data[i]); i += 1
+        elif oid == 0x0B and i + 2 < len(data):
+            i += 3  # estimated burner power (not shown here)
+        elif oid == 0x0C and i + 1 < len(data):
+            out["vdd_v"] = struct.unpack_from("<H", data, i)[0] / 1000.0; i += 2
+        elif oid == 0x16 and i < len(data):
+            out["mitm_active"] = bool(data[i]); i += 1
         elif oid == 0x2E and i < len(data):
-            out["mod"] = data[i]; i += 1
+            out.setdefault("mod", data[i]); i += 1
+        elif oid == 0x2F and i < len(data):
+            out["mod_req"] = data[i]; i += 1
         elif oid == 0x3D and i + 1 < len(data):
-            out["fault_code"] = struct.unpack_from("<H", data, i)[0]; i += 2
+            out.setdefault("counts16", []).append(struct.unpack_from("<H", data, i)[0]); i += 2
+        elif oid == 0x43 and i + 1 < len(data):
+            i += 2  # flame current
         else:
             break
     return out
@@ -740,6 +757,17 @@ def update_live_from_bthome(payload: bytes, rssi=None):
         if parsed["temps"]:
             live_state["bthome_type"] = "TEMPS"
             live_state["bthome_temps"] = parsed["temps"]
+        elif "counts8" in parsed or "counts16" in parsed:
+            live_state["bthome_type"] = "COUNTS"
+            c8 = parsed.get("counts8", [])
+            c16 = parsed.get("counts16", [])
+            if c8:
+                live_state["bthome_fault_code"] = c8[0]
+            if len(c16) >= 2:
+                live_state["fan_set_rpm"] = c16[0]
+                live_state["fan_rpm"] = c16[1]
+            if "mod_req" in parsed:
+                live_state["mod_req"] = parsed["mod_req"]
         else:
             live_state["bthome_type"] = "BOILER"
             if "battery" in parsed:
@@ -1082,8 +1110,12 @@ class ProxyHandler(BaseHTTPRequestHandler):
         elif parsed.path == "/ot":
             q = parse_qs(parsed.query)
             ch = 1 if q.get("ch", ["0"])[0] in ("1", "true") else 0
-            tset = float(q.get("tset", ["45.0"])[0])
-            wd = int(q.get("wd", ["300"])[0])
+            try:
+                tset = float(q.get("tset", ["45.0"])[0])
+                wd = int(q.get("wd", ["300"])[0])
+            except ValueError:
+                self.send_reply(400, "application/json", '{"error":"invalid tset/wd"}')
+                return
             send_cmd(f"OT {ch} {tset:.1f} {wd}")
             self.send_reply(200, "application/json", '{"ok":true}')
         else:

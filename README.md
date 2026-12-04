@@ -1,46 +1,138 @@
-# OpenTherm-MITM (ESP32 & XIAO nRF52840)
+# OpenTherm-MITM
 
-Gateway **OpenTherm Man-in-the-Middle** per scheda termostato **EMOS `2801-OT REV:5`** (caldaia **Immergas VICTRIX 24 TT ErP**, morsetti `41–44` senza `X40`), integrato con **Shelly BLU Gateway Gen3** e **Tab5 Thermostat**.
+An open-source **OpenTherm man-in-the-middle gateway** that sits between a room thermostat and a gas boiler.
+It can emulate the boiler, sniff the bus transparently, or override what the thermostat asks for, and it
+publishes the boiler telemetry over **BLE BTHome v2** so it shows up in **Home Assistant** automatically
+(directly, or through a Shelly BLU Gateway Gen3).
 
-## Architettura (condivisa tra ESP32 e nRF52840)
-- `lib/ot_core/` — codice C++ puro, zero dipendenze da ESP32/nRF:
-  - `opentherm_frame.h`: codifica/decodifica frame OpenTherm 32-bit, parità pari, temperature `f8.8`
-  - `opentherm_phy.h`: ricevitore/trasmettitore Manchester 1 kHz (verificato sul frame reale `0x00030000`)
-  - `opentherm_mitm.h`: 3 modalità (`Fake Boiler`, `Mirror`, `MITM`), cache caldaia e watchdog
-  - `bthome_v2.h`: generatore pacchetti BLE **BTHome v2** (`UUID 0xFCD2`) per Shelly BLU Gateway Gen3
-- `src/main_esp32.cpp`: Wi-Fi, pagina web con cambio modalità live, endpoint `/ot` per Shelly, OTA 1-click da GitHub
-- `src/main_nrf.cpp`: **XIAO nRF52840** con advertising **BTHome v2** + servizio **GATT custom** (`[mode, chOn, tSet*2, wd_min]`)
-- `flash.ps1` / `flash.bat`: script Windows (anche **Windows on ARM**) per compilare e caricare in 1 comando
+It runs on an **ESP32** (Wi-Fi + web UI + BLE) or on a **Seeed XIAO nRF52840** (BLE only, ultra-low power,
+powered by the thermostat's own 2×AA batteries).
 
-## Uso rapido da PC (Windows / Windows on ARM)
+## Tested hardware
 
-Prerequisito una tantum: `pip install platformio` (Python ARM64/x64 su Windows 11).
+| Role | Device |
+|---|---|
+| Boiler | **Immergas VICTRIX 24 TT ErP** (OpenTherm, MemberID `27`) |
+| Thermostat | **EMOS** battery thermostat, receiver board **`2801-OT REV:5`** (terminals `41–44`, no `X40`) |
+| Gateway MCU | ESP32-WROOM / ESP32-C3 / ESP32-S3, or Seeed XIAO nRF52840 |
+| Home automation | Home Assistant BTHome integration, Shelly BLU Gateway Gen3 |
+
+The gateway is wired **inside the thermostat receiver board**, at logic level (3.3 V), between the thermostat MCU
+and the board's OpenTherm line driver/optocoupler. It does **not** connect to the 2-wire OpenTherm bus directly, so
+no OpenTherm interface shield is needed. Other boilers and thermostats should work as long as you can find the
+MCU-side TX/RX signals of the OpenTherm interface; the Immergas-specific Data IDs below are simply ignored by other
+boilers (they answer `UNKNOWN-DATA-ID`).
+
+## Operating modes
+
+| Mode | What it does |
+|---|---|
+| `fake` (Fake Boiler) | Answers the thermostat as an emulated boiler (IDs `0, 1, 3, 5, 6, 14, 16, 17, 18, 24–28, 48, 49, 56, 57, 124–127`). For bench testing. Default on ESP32. |
+| `mirror` | Pure transparent pass-through (edges copied in the ISR) + sniffing. The gateway never transmits on its own. |
+| `mitm` | Every thermostat frame is decoded and re-sent to the boiler; replies are routed back. A remote command can override CH/DHW enable, flow setpoint (ID 1), max modulation (ID 14), DHW setpoint (ID 56) and max CH setpoint (ID 57). Default on XIAO nRF52840. |
+
+Remote overrides are protected by a **watchdog** (`wd`, minutes): when it expires the thermostat's own values pass
+through again. Setpoints are **clamped** to the ranges the boiler reports (ID 48 / ID 49).
+
+In `mitm` mode the gateway arbitrates the boiler bus: its own frames (background polling, ID probe, boiler reset,
+ID scan) are only sent when no thermostat request is waiting for a reply, and boiler replies are routed by Data ID,
+so the thermostat never loses a reply.
+
+## Immergas-specific Data IDs
+
+Decoded from live traffic of a VICTRIX 24 TT ErP (correlated with modulation, fan speed and flame state):
+
+| ID | Meaning | Encoding |
+|---|---|---|
+| `3` | Slave config, LB = MemberID (`27`) | standard |
+| `13` | Last entry of the fault history buffer | LB = fault code |
+| `35` | Fan speed setpoint (HB) / actual (LB) | Hz — the firmware converts to **RPM (×60)** |
+| `36` | Flame (ionisation) current | f8.8, boiler-specific scale |
+| `77` | **Requested burner modulation** (leads ID 17 by a few seconds; 51 % at ignition) | f8.8 % |
+| `85` | **Actual fan speed** | uint16 **RPM** |
+| `101` | Unknown (always 0 so far) | raw |
+
+They are polled in the background (one every 2 s) in `mitm` mode.
+
+## BLE BTHome v2 telemetry (Home Assistant)
+
+Unencrypted BTHome v2 (`UUID 0xFCD2`), 3 packets rotated every second. A packet is only broadcast once all of its
+values have been received since boot (or 60 s after the first OpenTherm frame), so Home Assistant never records
+boot-time zeros.
+
+| Packet | Objects |
+|---|---|
+| TEMPS | temperature ×6: flow (25), DHW (26), room (24), flow setpoint (1), room setpoint (16), DHW setpoint (56); voltage: MCU supply |
+| BOILER | battery %; power (estimated burner power = 24 kW × modulation); booleans CH, DHW, flame (heat), fault (problem); humidity-% ×2: modulation (17), max modulation (14); current: flame current (36) |
+| COUNTS | count ×3: fault code (5), last FHB fault (13), MemberID (3); connectivity: MITM override active; moisture-%: requested modulation (77); count16 ×3: fan setpoint RPM (35), fan actual RPM (85), ID 101 raw |
+
+BTHome has no "RPM" or "modulation" object types, so some values use the closest unit-compatible type
+(e.g. modulation as `humidity`/`moisture` %). Rename the entities in Home Assistant as you like.
+
+## Remote control
+
+- **BLE GATT** (both boards): service `6e400001-b5a3-f393-e0a9-e50e24dcca9e`, write `key=val` pairs to
+  `…0002`, read/notify status on `…0003`. Example: `mode=mitm ch=1 tset=58.5 max_mod=80 wd=15`.
+  Keys: `mode, ch, dhw, tset, max_mod, wd, dhw_set, max_ch, scan, probe, reset_boiler, extra_poll`, plus
+  fake-boiler values (`boiler_t, return_t, dhw_t, out_t, mod, bar, flame, fault, fault_code, manual`).
+  The legacy 4-byte binary command `[mode, chOn, tSet*2, wd_min]` is still accepted.
+- **BLE command beacon** (Shelly `BLE.advertiseOnce()`): manufacturer data `0xFFFF` + `'O','T'` payload, see
+  [`ble_cmd_beacon.h`](lib/ot_core/ble_cmd_beacon.h).
+- **HTTP** (ESP32 only): `GET /status`, `GET /debug`, `POST /mode?set=fake|mirror|mitm`,
+  `GET /ot?ch=1&tset=48.5&wd=300`, `POST /ota`, `POST /ota/github`, `POST /reboot`, live web UI on `/`.
+
+> **Security note:** the HTTP API, the GATT service, the BLE DFU service and the command beacon are
+> **unauthenticated**. Anyone in Wi-Fi/BLE range can change the boiler setpoints or flash firmware.
+> Use it only on a trusted network and keep the watchdog short.
+
+## Project layout
+
+- `lib/ot_core/` — portable C++ (no ESP32/nRF dependencies)
+  - `opentherm_frame.h` — 32-bit frame encode/decode, even parity, f8.8, Data ID names
+  - `opentherm_phy.h` — 1 kHz Manchester receiver (edge ISR) and transmitter
+  - `opentherm_mitm.h` — modes, boiler cache, bus arbitration, remote override + watchdog, ID scanner, frame log
+  - `bthome_v2.h` — BTHome v2 packet builders
+  - `ble_gatt_proto.h`, `ble_cmd_beacon.h` — GATT and beacon command protocols
+- `src/main_esp32.cpp` — Wi-Fi, web UI, HTTP API, OTA (upload or GitHub release), BLE
+- `src/main_nrf.cpp` — XIAO nRF52840: GPIOTE PORT sense, RTC2 clock, PWM0+EasyDMA Manchester TX,
+  FreeRTOS tickless sleep, QSPI flash deep power-down, 300 s hardware watchdog, BLE DFU OTA
+- `ble_tool.py` — BTHome reader, GATT commands, beacon sender, BLE console, nRF BLE OTA (`pip install bleak`)
+- `usb_proxy.py` — local web UI over USB serial or BLE, no Wi-Fi needed (`pip install pyserial`)
+- `flash.ps1` / `flash.bat` — build & flash helpers for Windows (x64 and ARM64)
+
+## Build & flash
+
+Requires [PlatformIO](https://platformio.org/) (`pip install platformio`). For ESP32 builds copy
+`include/secrets.h.example` to `include/secrets.h` and fill in your Wi-Fi credentials.
 
 ```bat
-flash.bat esp32 usb          :: Compila e carica su ESP32 via USB
-flash.bat esp32 ota          :: Compila e invia subito via OTA a opentherm-mitm.local
-flash.bat esp32c3 usb        :: Per ESP32-C3 (o esp32s3)
-flash.bat nrf usb            :: Compila e carica su Seeed XIAO nRF52840 via USB
-flash.bat monitor            :: Monitor seriale 115200
-usb_proxy.bat                :: Proxy USB senza Wi-Fi -> apri http://localhost:8080 (richiede: pip install pyserial)
+flash.bat esp32 usb          :: build + upload ESP32 over USB
+flash.bat esp32 ota          :: build + upload over Wi-Fi to opentherm-mitm.local
+flash.bat esp32c3 usb        :: ESP32-C3 (or esp32s3)
+flash.bat nrf usb            :: build + upload Seeed XIAO nRF52840 over USB
+flash.bat monitor            :: serial monitor (921600 baud)
+python ble_tool.py ota       :: wireless BLE DFU update of the XIAO nRF52840
+usb_proxy.bat                :: local web UI at http://localhost:8080
 ```
 
-## I 6 step già predisposti
+On Linux/macOS use `pio run -e esp32dev|esp32c3|esp32s3|xiao_nrf52840 -t upload`.
 
-1. **Emulatore caldaia sul banco (`MODE_FAKE_BOILER`, attivo di default al boot)**: l'ESP32/nRF risponde al termostato EMOS simulando una Victrix 24 TT (`ID 0, 1, 3, 5, 17, 18, 25, 26, 28, 48, 49, 56, 57`).
-2. **Passaggio a XIAO nRF52840**: pronto con `flash.bat nrf usb` (pin `D0..D3` + `3V3` dalle 2×AA, mai `BAT+`, togliere le pile prima di collegare USB-C!).
-3. **Caldaia reale in trasparente (`MODE_MIRROR`)**: `POST /mode?set=mirror` — inoltra tutto 1:1 e aggiorna la cache con le risposte vere della caldaia.
-4. **MITM attivo con cache/override (`MODE_MITM`)**: `POST /mode?set=mitm` + comando da Shelly `GET /ot?ch=1&tset=48.5&wd=300`.
-5. **Advertising BLE BTHome v2**: attivo su `main_nrf.cpp` ogni 5 s (`packet_id`, batteria, T mandata, T ritorno, T ACS, fiamma).
-6. **GATT custom su nRF52840**: scrittura 4 byte `[mode, chOn, tSet*2, wd_min]` + lettura/notifica stato.
+## Wiring (`include/pins.h`)
 
-## Pinout (`include/pins.h`)
+| Signal | Direction | ESP32-WROOM | ESP32-C3/S3 | XIAO nRF52840 | Point on EMOS `2801-OT` |
+|---|---|---|---|---|---|
+| **MCU TX** | thermostat → gateway (`INPUT`) | GPIO 18 | GPIO 4 | D0 | bottom pad of resistor `103` (10 kΩ) |
+| **OT TX** | gateway → boiler driver (`OUTPUT`) | GPIO 19 | GPIO 5 | D1 | lifted side of resistor `103` (towards transistor `:L7`) |
+| **MCU RX** | gateway → thermostat (`OPEN_DRAIN`) | GPIO 21 | GPIO 6 | D2 | bottom pad of resistor `392` (pull-up stays on the PCB) |
+| **OT RX** | boiler optocoupler → gateway (`INPUT_PULLUP`) | GPIO 22 | GPIO 7 | D3 | lifted pin 4 of optocoupler `EL 357N` (Kapton underneath) |
+| **GND** | common ground | GND | GND | GND | pin 4 of the RF header on the back (or pad `G`) |
+| **VBAT+** | 2×AA supply (*XIAO only*) | — | — | 3V3 | pin 3 of the RF header on the back (**never `BAT+`**) |
 
-| Nome filo | Direzione | ESP32-WROOM | XIAO nRF52840 | Punto sulla scheda EMOS `2801-OT` |
-|---|---|---|---|---|
-| **MCU TX** | Termostato → ESP/nRF (`INPUT`) | **GPIO 18** | **D0** (pin 1) | Pad inferiore sotto resistenza `103` (10 kΩ) |
-| **OT TX** | ESP/nRF → Bus caldaia (`OUTPUT`) | **GPIO 19** | **D1** (pin 2) | Lato sollevato resistenza `103` (10 kΩ verso `:L7`) |
-| **MCU RX** | ESP/nRF → Termostato (`OPEN_DRAIN`) | **GPIO 21** | **D2** (pin 3) | Pad inferiore resistenza `392` (pull-up resta sul PCB) |
-| **OT RX** | Bus caldaia → ESP/nRF (`INPUT_PULLUP`) | **GPIO 22** | **D3** (pin 4) | Pin 4 sollevato di `EL 357N` (con Kapton sotto) |
-| **GND** | Massa comune | **GND** | **GND** (pin 13) | Pin 4 header RF sul retro (o pad `G`) |
-| **VBAT+** | Alimentazione 2×AA *(solo nRF)* | — | **3V3** (pin 12) | Pin 3 header RF sul retro (**mai su `BAT+`**) |
+Resistor `103` and pin 4 of the `EL 357N` must be lifted so the gateway is physically in series between the
+thermostat MCU and the OpenTherm interface. **Remove the batteries before connecting USB-C to the XIAO.**
+
+## Disclaimer
+
+This project interferes with the control of a gas appliance. It is provided as-is, without any warranty.
+Modifying your thermostat may void its warranty. The boiler's own safety limits always remain active, but you are
+responsible for what you send to it.

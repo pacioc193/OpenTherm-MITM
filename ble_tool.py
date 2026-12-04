@@ -75,6 +75,8 @@ def decode_bthome_v2(data: bytes):
             out["fault"] = bool(data[i]); i += 1
         elif oid == 0x2E and i < len(data):
             out["mods"].append(data[i]); i += 1
+        elif oid == 0x2F and i < len(data):
+            out["mod_req"] = data[i]; i += 1
         elif oid == 0x3D and i + 1 < len(data):
             out["counts"].append(struct.unpack_from("<H", data, i)[0]); i += 2
         elif oid == 0x43 and i + 1 < len(data):
@@ -131,11 +133,13 @@ async def run_bthome_reader():
             )
         elif parsed.get("counts"):
             c = parsed["counts"]
-            labels = ["Err", "FHB", "FanSet", "FanAct", "MemberID", "OEM77", "OEM85", "OEM101"]
+            labels = ["Err", "FHB", "MemberID", "FanSetRPM", "FanRPM", "OEM101"]
             c_str = "  ".join(
                 f"{labels[idx] if idx < len(labels) else f'C{idx}'}={val}"
                 for idx, val in enumerate(c)
             )
+            if "mod_req" in parsed:
+                c_str += f"  ModReq={parsed['mod_req']}%"
             print(
                 f"[COUNTS | {name} {device.address} | {adv.rssi} dBm] pkt={parsed['packet_id']:3d}  "
                 f"MITM={'ON' if parsed.get('mitm_active') else 'off'}  {c_str}",

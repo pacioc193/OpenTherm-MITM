@@ -5,8 +5,8 @@
 #include "opentherm_mitm.h"
 
 // 3-packet BTHome v2 advertising payload builders (Service Data UUID 0xFCD2, unencrypted).
-// Strictly broadcasts REAL sensors supported by EMOS 2801-OT + Immergas VICTRIX 24 TT ErP
-// with ZERO fake units. Every packet is identically 24 bytes (31 bytes BLE AD total).
+// Strictly broadcasts REAL sensors supported by EMOS 2801-OT + Immergas VICTRIX 24 TT ErP.
+// Each packet is <= 24 bytes (<= 31 bytes BLE AD total).
 //
 // Packet 1 (TEMPS, 24 bytes):
 //   0x00 = packet_id (uint8)
@@ -25,11 +25,34 @@
 //   0x2E = humidity/pct #2                -> ID 014 MaxMod % (0..100)
 //   0x43 = current (uint16, 0.001 A)      -> ID 036 flame current (uA displayed as A)
 //
-// Packet 3 (COUNTS, 24 bytes):
+// Packet 3 (COUNTS, 22 bytes):
 //   0x00 = packet_id (uint8)
-//   0x09 = count (uint8, unitless) x5     -> ID 005 faultCode, ID 013 FHB, ID 035 fanSetHz, ID 035 fanActualHz, ID 003 memberId
+//   0x09 = count (uint8, unitless) x3     -> ID 005 faultCode, ID 013 FHB last fault, ID 003 memberId
 //   0x16 = connectivity boolean           -> cmdActive (MITM override active)
-//   0x3D = count (uint16, unitless) x3    -> ID 077 OEM77, ID 085 OEM85, ID 101 OEM101
+//   0x2F = moisture (uint8, %)            -> ID 077 Immergas requested modulation %
+//   0x3D = count (uint16, unitless) x3    -> ID 035 fan setpoint RPM (Hz x 60), ID 085 fan actual RPM, ID 101 raw
+//
+// A packet is only broadcast once every Data ID it carries has been received since boot
+// (or 60 s after the first OpenTherm data as a fallback), so Home Assistant never sees boot-time zeros.
+
+static inline bool bthomeIdsSeen(const BoilerCache& c, const uint8_t* ids, size_t n, uint32_t nowMs) {
+  if (c.firstDataMs == 0) return false;
+  bool all = true;
+  for (size_t k = 0; k < n; k++) if (!c.seen(ids[k])) { all = false; break; }
+  return all || (nowMs - c.firstDataMs >= 60000UL);
+}
+
+// slot: 0 = TEMPS, 1 = BOILER, 2 = COUNTS
+static inline bool bthomeSlotReady(uint8_t slot, const BoilerCache& c, uint32_t nowMs) {
+  static const uint8_t TEMPS_IDS[]  = { OT_ID_BOILER_TEMP, OT_ID_DHW_TEMP, OT_ID_ROOM_TEMP,
+                                        OT_ID_TSET, OT_ID_ROOM_SETPOINT, OT_ID_DHW_SETPOINT };
+  static const uint8_t BOILER_IDS[] = { OT_ID_STATUS, OT_ID_REL_MOD_LEVEL, OT_ID_MAX_REL_MOD, OT_ID_FLAME_CURRENT };
+  static const uint8_t COUNTS_IDS[] = { OT_ID_FAULT_FLAGS, OT_ID_FHB_ENTRY, OT_ID_SLAVE_CONFIG,
+                                        OT_ID_MOD_REQ, OT_ID_FAN_SPEED, OT_ID_FAN_RPM, OT_ID_OEM_101 };
+  if (slot == 0) return bthomeIdsSeen(c, TEMPS_IDS,  sizeof(TEMPS_IDS),  nowMs);
+  if (slot == 1) return bthomeIdsSeen(c, BOILER_IDS, sizeof(BOILER_IDS), nowMs);
+  return bthomeIdsSeen(c, COUNTS_IDS, sizeof(COUNTS_IDS), nowMs);
+}
 
 static inline size_t buildBTHomeTemps(uint8_t* out,
                                       size_t maxLen,
@@ -118,7 +141,7 @@ static inline size_t buildBTHomeCounts(uint8_t* out,
                                        uint8_t packetId,
                                        const BoilerCache& c,
                                        bool cmdActive) {
-  if (maxLen < 24) return 0;
+  if (maxLen < 22) return 0;
   size_t i = 0;
 
   out[i++] = 0x40; // BTHome v2, unencrypted
@@ -131,20 +154,22 @@ static inline size_t buildBTHomeCounts(uint8_t* out,
   };
   putCount8(c.faultCode);
   putCount8(c.fhbLastFault);
-  putCount8(c.fanSetHz);
-  putCount8(c.fanActualHz);
   putCount8((uint8_t)(c.slaveConfig & 0xFFU));
 
   out[i++] = 0x16; // connectivity boolean -> MITM Override Active
   out[i++] = cmdActive ? 1 : 0;
+
+  float mr = c.modRequest;
+  out[i++] = 0x2F; // moisture % -> ID 077 requested modulation %
+  out[i++] = (mr < 0.0f) ? 0 : (mr > 100.0f ? 100 : (uint8_t)(mr + 0.5f));
 
   auto putCount16 = [&](uint16_t val) {
     out[i++] = 0x3D;
     out[i++] = (uint8_t)(val & 0xFF);
     out[i++] = (uint8_t)((val >> 8) & 0xFF);
   };
-  putCount16(c.oem77);
-  putCount16(c.oem85);
+  putCount16(c.fanSetRpm);
+  putCount16(c.fanRpm);
   putCount16(c.oem101);
 
   return i;

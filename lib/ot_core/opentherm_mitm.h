@@ -77,15 +77,36 @@ struct BoilerCache {
   uint8_t  maxKw          = 24;
   uint8_t  minModPct      = 15;
   uint16_t slaveConfig    = 0;
-  uint8_t  fanSetHz       = 0;
-  uint8_t  fanActualHz    = 0;
+  uint16_t fanSetRpm      = 0;  // ID 035 HB (Hz) x 60
+  uint16_t fanActualRpm   = 0;  // ID 035 LB (Hz) x 60
+  uint16_t fanRpm         = 0;  // ID 085 Immergas: measured fan speed (RPM)
+  float    modRequest     = 0.0f; // ID 077 Immergas: requested modulation % (f8.8)
   float    flameCurrent   = 0.0f;
   uint8_t  fhbLastFault   = 0;
-  uint16_t oem77          = 0;
-  uint16_t oem85          = 0;
   uint16_t oem101         = 0;
+  // Boiler-reported ranges (ID 48 / ID 49), used to clamp remote overrides
+  uint8_t  dhwMin         = 35;
+  uint8_t  dhwMax         = 60;
+  uint8_t  chMin          = 20;
+  uint8_t  chMax          = 85;
   uint32_t lastThermFrame = 0;
   uint32_t lastBoilFrame  = 0;
+  // Bitmask of Data IDs (0..127) that have real data since boot (boiler reply or thermostat write)
+  uint32_t seenIds[4]     = {0, 0, 0, 0};
+  uint32_t firstDataMs    = 0;
+
+  void markSeen(uint8_t id, uint32_t nowMs) {
+    if (id > 127) return;
+    if (firstDataMs == 0) firstDataMs = nowMs ? nowMs : 1;
+    seenIds[id >> 5] |= (1UL << (id & 31));
+  }
+  bool seen(uint8_t id) const {
+    return id <= 127 && (seenIds[id >> 5] & (1UL << (id & 31))) != 0;
+  }
+  void markAllSeen(uint32_t nowMs) {
+    if (firstDataMs == 0) firstDataMs = nowMs ? nowMs : 1;
+    seenIds[0] = seenIds[1] = seenIds[2] = seenIds[3] = 0xFFFFFFFFUL;
+  }
 };
 
 struct RemoteCommand {
@@ -101,9 +122,21 @@ struct RemoteCommand {
   uint32_t expiresMs     = 0;
 };
 
+static inline float otClampF(float v, float lo, float hi) {
+  if (v != v) return lo; // NaN
+  return v < lo ? lo : (v > hi ? hi : v);
+}
+
 struct OpenThermMitm {
   static const uint8_t LOG_SIZE = 32;
   static const uint8_t MAX_IDS  = 24;
+
+  // Bus timing (OpenTherm: slave answers 20..800 ms after a request, master waits >= 100 ms after a reply)
+  static const uint32_t THERM_REPLY_TIMEOUT_MS = 950;  // give up forwarding a thermostat request
+  static const uint32_t EXTRA_REPLY_TIMEOUT_MS = 250;  // our own probe/reset/extra poll/scan
+  static const uint32_t BUS_IDLE_GAP_MS        = 100;  // min idle time before we inject a frame
+  static const uint32_t HELD_REQ_MAX_MS        = 300;  // max delay of a thermostat request behind our probe
+  static const uint32_t EXTRA_POLL_PERIOD_MS   = 2000;
 
   OpenThermPins pins;
   MitmMode      mode = MODE_FAKE_BOILER;
@@ -137,8 +170,28 @@ struct OpenThermMitm {
   uint32_t lastExtraMs    = 0;
   uint32_t lastBoilerTxMs = 0;
   bool     extraWaiting   = false;
+  uint8_t  extraId        = 0;
 
-  void requestBoilerReset()     { pendingReset = true; }
+  // Boiler bus arbitration (MITM): one transaction at a time, replies routed by Data ID
+  bool     thermPending   = false; // forwarded thermostat request still waiting for the boiler reply
+  uint8_t  thermPendingId = 0;
+  uint32_t thermPendingMs = 0;
+  bool     heldValid      = false; // thermostat request delayed while our own probe is on the bus
+  uint32_t heldRaw        = 0;
+  uint32_t heldMs         = 0;
+  uint32_t lastBusMs      = 0;     // last boiler-bus activity (tx start or reply received)
+
+  // Non-thermostat IDs polled in the background (MITM), one every EXTRA_POLL_PERIOD_MS
+  static const uint8_t EXTRA_ID_COUNT = 7;
+  static uint8_t extraIdAt(uint8_t idx) {
+    static const uint8_t ids[EXTRA_ID_COUNT] = {
+      OT_ID_SLAVE_CONFIG, OT_ID_FAN_SPEED, OT_ID_FLAME_CURRENT,
+      OT_ID_FHB_ENTRY, OT_ID_MOD_REQ, OT_ID_FAN_RPM, OT_ID_OEM_101
+    };
+    return ids[idx % EXTRA_ID_COUNT];
+  }
+
+  void requestBoilerReset()       { pendingReset = true; }
   void requestProbeId(uint8_t id) { pendingProbeId = id; }
 
   void startBoilerScan() {
@@ -206,6 +259,10 @@ struct OpenThermMitm {
     mode = m;
     thermRx.reset();
     boilerRx.reset();
+    thermPending = false;
+    heldValid    = false;
+    extraWaiting = false;
+    scanWaiting  = false;
     pins.writeBoilerTx(boilerTxIdleHi);
     pins.writeThermostatRx(thermRxIdleHigh);
     if (mode == MODE_FAKE_BOILER) seedFakeDefaults();
@@ -364,8 +421,13 @@ struct OpenThermMitm {
     }
   }
 
-  void updateCacheFromBoiler(const OpenThermFrame& rep) {
+  void updateCacheFromBoiler(const OpenThermFrame& rep, uint32_t nowMs) {
     if (!rep.parityOk) return;
+    // Any answer (even UNKNOWN_DATA_ID) means this ID has been resolved since boot
+    if (rep.type == OT_MSG_READ_ACK || rep.type == OT_MSG_WRITE_ACK ||
+        rep.type == OT_MSG_DATA_INVALID || rep.type == OT_MSG_UNKNOWN_DATA_ID) {
+      cache.markSeen(rep.id, nowMs);
+    }
     if (rep.type != OT_MSG_READ_ACK && rep.type != OT_MSG_WRITE_ACK) return;
     switch (rep.id) {
       case OT_ID_STATUS:
@@ -388,25 +450,35 @@ struct OpenThermMitm {
         cache.maxKw     = (uint8_t)((rep.value >> 8) & 0xFF);
         cache.minModPct = (uint8_t)(rep.value & 0xFF);
         break;
+      case OT_ID_DHW_BOUNDS: {
+        uint8_t hi = (uint8_t)((rep.value >> 8) & 0xFF), lo = (uint8_t)(rep.value & 0xFF);
+        if (hi > lo && hi <= 90) { cache.dhwMax = hi; cache.dhwMin = lo; }
+        break;
+      }
+      case OT_ID_CH_BOUNDS: {
+        uint8_t hi = (uint8_t)((rep.value >> 8) & 0xFF), lo = (uint8_t)(rep.value & 0xFF);
+        if (hi > lo && hi <= 95) { cache.chMax = hi; cache.chMin = lo; }
+        break;
+      }
       case OT_ID_OEM_DIAG:      cache.oemDiag      = rep.value; break;
       case OT_ID_BURNER_STARTS: cache.burnerStarts = rep.value; break;
       case OT_ID_BURNER_HOURS:  cache.burnerHours  = rep.value; break;
       case OT_ID_FAULT_FLAGS:   cache.faultCode    = (uint8_t)(rep.value & 0xFF); break;
       case OT_ID_SLAVE_CONFIG:  cache.slaveConfig  = rep.value; break;
       case OT_ID_FAN_SPEED:
-        cache.fanSetHz    = (uint8_t)((rep.value >> 8) & 0xFF);
-        cache.fanActualHz = (uint8_t)(rep.value & 0xFF);
+        cache.fanSetRpm    = (uint16_t)(((rep.value >> 8) & 0xFF) * 60U);
+        cache.fanActualRpm = (uint16_t)((rep.value & 0xFF) * 60U);
         break;
       case OT_ID_FLAME_CURRENT: cache.flameCurrent = otToFloat(rep.value); break;
       case OT_ID_FHB_ENTRY:     cache.fhbLastFault = (uint8_t)(rep.value & 0xFF); break;
-      case OT_ID_OEM_77:        cache.oem77        = rep.value; break;
-      case OT_ID_OEM_85:        cache.oem85        = rep.value; break;
+      case OT_ID_MOD_REQ:       cache.modRequest   = otToFloat(rep.value); break;
+      case OT_ID_FAN_RPM:       cache.fanRpm       = rep.value; break;
       case OT_ID_OEM_101:       cache.oem101       = rep.value; break;
       default: break;
     }
   }
 
-  void updateCacheFromThermostat(const OpenThermFrame& req) {
+  void updateCacheFromThermostat(const OpenThermFrame& req, uint32_t nowMs) {
     if (!req.parityOk || req.type != OT_MSG_WRITE_DATA) return;
     switch (req.id) {
       case OT_ID_TSET:            cache.tSet          = otToFloat(req.value); break;
@@ -415,8 +487,103 @@ struct OpenThermMitm {
       case OT_ID_ROOM_TEMP:       cache.roomTemp      = otToFloat(req.value); break;
       case OT_ID_DHW_SETPOINT:    cache.dhwSetpoint   = otToFloat(req.value); break;
       case OT_ID_MAX_CH_SETPOINT: cache.maxChSetpoint = otToFloat(req.value); break;
-      default: break;
+      default: return;
     }
+    cache.markSeen(req.id, nowMs);
+  }
+
+  // Apply the remote MITM override to one thermostat request (values clamped to boiler ranges)
+  uint32_t applyOverride(const OpenThermFrame& req, uint32_t rawReq, bool& mod) const {
+    uint32_t outFrame = rawReq;
+    if (req.id == OT_ID_STATUS) {
+      uint16_t v = req.value & ~(0x0100 | 0x0200);
+      if (cmd.chEnable)  v |= 0x0100;
+      if (cmd.dhwEnable) v |= 0x0200;
+      outFrame = otEncode(req.type, OT_ID_STATUS, v);
+    } else if (req.id == OT_ID_TSET && req.type == OT_MSG_WRITE_DATA) {
+      float t = cmd.chEnable ? otClampF(cmd.tSet, cache.chMin, cache.chMax) : otClampF(cmd.tSet, 0.0f, cache.chMax);
+      outFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_TSET, otFromFloat(t));
+    } else if (req.id == OT_ID_MAX_REL_MOD && req.type == OT_MSG_WRITE_DATA) {
+      outFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_MAX_REL_MOD, otFromFloat(otClampF(cmd.maxMod, 0.0f, 100.0f)));
+    } else if (req.id == OT_ID_DHW_SETPOINT && req.type == OT_MSG_WRITE_DATA && cmd.overrideDhwSet) {
+      outFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_DHW_SETPOINT,
+                          otFromFloat(otClampF(cmd.dhwSetpoint, cache.dhwMin, cache.dhwMax)));
+    } else if (req.id == OT_ID_MAX_CH_SETPOINT && req.type == OT_MSG_WRITE_DATA && cmd.overrideMaxCh) {
+      outFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_MAX_CH_SETPOINT,
+                          otFromFloat(otClampF(cmd.maxChSetpoint, cache.chMin, cache.chMax)));
+    }
+    mod = (outFrame != rawReq);
+    return outFrame;
+  }
+
+  // Forward one thermostat request to the boiler (MITM) and wait for its reply by Data ID
+  void forwardThermostatRequest(uint32_t rawReq, uint32_t nowMs) {
+    OpenThermFrame req = otDecode(rawReq);
+    uint32_t outFrame = rawReq;
+    bool mod = false;
+    if (cmd.active) outFrame = applyOverride(req, rawReq, mod);
+    updateCacheFromThermostat(mod ? otDecode(outFrame) : req, nowMs);
+    recordFrame(DIR_ESP_TO_BOILER, outFrame, nowMs, mod);
+    boilerRx.reset();
+    thermPending   = true;
+    thermPendingId = req.id;
+    thermPendingMs = nowMs;
+    lastBoilerTxMs = nowMs;
+    lastBusMs      = nowMs;
+    txBoiler(outFrame);
+  }
+
+  // True when the boiler bus is free for one of our own frames (probe / reset / extra poll / scan)
+  bool busFreeForInjection(uint32_t nowMs) const {
+    if (mode == MODE_MIRROR) return false; // Thermostat drives the boiler line directly in Mirror
+    if (thermPending || heldValid || extraWaiting || scanWaiting) return false;
+    return (nowMs - lastBusMs) >= BUS_IDLE_GAP_MS;
+  }
+
+  bool extraPollDue(uint32_t nowMs) const {
+    return extraPoll && mode == MODE_MITM && (nowMs - lastExtraMs >= EXTRA_POLL_PERIOD_MS);
+  }
+
+  void injectFrame(uint32_t frame, uint32_t nowMs) {
+    recordFrame(DIR_ESP_TO_BOILER, frame, nowMs, true);
+    boilerRx.reset();
+    lastBoilerTxMs = nowMs;
+    lastBusMs      = nowMs;
+    txBoiler(frame);
+  }
+
+  void scanAdvance() {
+    scanNextId++;
+    scanWaiting = false;
+    if (scanNextId > 127) {
+      scanActive = false;
+      if (onScanResult) onScanResult(255, 0);
+    }
+  }
+
+  // Milliseconds until loop() has timed work to do (UINT32_MAX = only frame/BLE events matter).
+  uint32_t msUntilNextAction(uint32_t nowMs) const {
+    uint32_t best = 0xFFFFFFFFUL;
+    auto due = [&](uint32_t atMs) {
+      int32_t d = (int32_t)(atMs - nowMs);
+      uint32_t v = d <= 0 ? 0UL : (uint32_t)d;
+      if (v < best) best = v;
+    };
+    if (cmd.active)   due(cmd.expiresMs);
+    if (thermPending) due(thermPendingMs + THERM_REPLY_TIMEOUT_MS);
+    if (heldValid)    due(heldMs + HELD_REQ_MAX_MS);
+    if (extraWaiting) due(lastBoilerTxMs + EXTRA_REPLY_TIMEOUT_MS);
+    if (scanWaiting)  due(scanSentMs + EXTRA_REPLY_TIMEOUT_MS);
+    if (mode != MODE_MIRROR && !thermPending && !heldValid && !extraWaiting && !scanWaiting) {
+      uint32_t idleAt = lastBusMs + BUS_IDLE_GAP_MS;
+      if (pendingReset || pendingProbeId >= 0 || scanActive) {
+        due(idleAt);
+      } else if (extraPoll && mode == MODE_MITM) {
+        uint32_t pollAt = lastExtraMs + EXTRA_POLL_PERIOD_MS;
+        due((int32_t)(pollAt - idleAt) > 0 ? pollAt : idleAt);
+      }
+    }
+    return best;
   }
 
   void loop(uint32_t nowMs) {
@@ -424,128 +591,102 @@ struct OpenThermMitm {
       cmd.active = false;
     }
 
+    // 1) Thermostat request
     uint32_t rawReq = 0;
     if (thermRx.popFrame(rawReq)) {
       cache.lastThermFrame = rawReq;
       recordFrame(DIR_THERM_TO_ESP, rawReq, nowMs);
       OpenThermFrame req = otDecode(rawReq);
-      if (!req.parityOk) return;
-
-      if (mode == MODE_FAKE_BOILER) {
-        pins.delayUs(30000);
-        uint32_t reply = buildFakeBoilerReply(req);
-        cache.lastBoilFrame = reply;
-        recordFrame(DIR_ESP_TO_THERM, reply, nowMs + 30);
-        txThermostat(reply);
-      } else if (mode == MODE_MIRROR) {
-        updateCacheFromThermostat(req);
-      } else if (mode == MODE_MITM) {
-        uint32_t outFrame = rawReq;
-        bool mod = false;
-        if (cmd.active) {
-          if (req.id == OT_ID_STATUS) {
-            uint16_t v = req.value & ~(0x0100 | 0x0200);
-            if (cmd.chEnable)  v |= 0x0100;
-            if (cmd.dhwEnable) v |= 0x0200;
-            outFrame = otEncode(req.type, OT_ID_STATUS, v);
-            mod = (outFrame != rawReq);
-          } else if (req.id == OT_ID_TSET && req.type == OT_MSG_WRITE_DATA) {
-            outFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_TSET, otFromFloat(cmd.tSet));
-            mod = (outFrame != rawReq);
-          } else if (req.id == OT_ID_MAX_REL_MOD && req.type == OT_MSG_WRITE_DATA) {
-            outFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_MAX_REL_MOD, otFromFloat(cmd.maxMod));
-            mod = (outFrame != rawReq);
-          } else if (req.id == OT_ID_DHW_SETPOINT && req.type == OT_MSG_WRITE_DATA && cmd.overrideDhwSet) {
-            outFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_DHW_SETPOINT, otFromFloat(cmd.dhwSetpoint));
-            mod = (outFrame != rawReq);
-          } else if (req.id == OT_ID_MAX_CH_SETPOINT && req.type == OT_MSG_WRITE_DATA && cmd.overrideMaxCh) {
-            outFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_MAX_CH_SETPOINT, otFromFloat(cmd.maxChSetpoint));
-            mod = (outFrame != rawReq);
+      if (req.parityOk) {
+        if (mode == MODE_FAKE_BOILER) {
+          pins.delayUs(30000);
+          updateCacheFromThermostat(req, nowMs);
+          uint32_t reply = buildFakeBoilerReply(req);
+          cache.markAllSeen(nowMs);
+          cache.lastBoilFrame = reply;
+          recordFrame(DIR_ESP_TO_THERM, reply, nowMs + 30);
+          txThermostat(reply);
+        } else if (mode == MODE_MIRROR) {
+          updateCacheFromThermostat(req, nowMs);
+          thermPending   = true; // Only to keep bus timing; Mirror never injects
+          thermPendingId = req.id;
+          thermPendingMs = nowMs;
+          lastBusMs      = nowMs;
+        } else if (mode == MODE_MITM) {
+          if (extraWaiting || scanWaiting) {
+            // Our own probe is on the bus: delay the thermostat request until its reply (or timeout)
+            heldValid = true;
+            heldRaw   = rawReq;
+            heldMs    = nowMs;
+          } else {
+            forwardThermostatRequest(rawReq, nowMs);
           }
         }
-        updateCacheFromThermostat(mod ? otDecode(outFrame) : req);
-        recordFrame(DIR_ESP_TO_BOILER, outFrame, nowMs, mod);
-        boilerRx.reset();
-        extraWaiting = false;
-        lastBoilerTxMs = nowMs;
-        txBoiler(outFrame);
       }
     }
 
+    // 2) Boiler reply, routed by Data ID to whoever asked
     uint32_t rawRep = 0;
     if (boilerRx.popFrame(rawRep)) {
       cache.lastBoilFrame = rawRep;
+      lastBusMs = nowMs;
       recordFrame(DIR_BOILER_TO_ESP, rawRep, nowMs);
       OpenThermFrame rep = otDecode(rawRep);
-      updateCacheFromBoiler(rep);
+      updateCacheFromBoiler(rep, nowMs);
 
-      if (scanActive && scanWaiting) {
+      if (rep.parityOk && thermPending && rep.id == thermPendingId) {
+        thermPending = false;
+        if (mode == MODE_MITM) {
+          recordFrame(DIR_ESP_TO_THERM, rawRep, nowMs);
+          txThermostat(rawRep);
+        } // Mirror: the ISR already copied the reply to the thermostat
+      } else if (rep.parityOk && extraWaiting && rep.id == extraId) {
+        extraWaiting = false; // Our own probe/reset/extra poll: never forwarded to the thermostat
+      } else if (rep.parityOk && scanWaiting && rep.id == scanNextId) {
         if (onScanResult) onScanResult(scanNextId, rawRep);
-        scanNextId++;
-        scanWaiting = false;
-        if (scanNextId > 127) {
-          scanActive = false;
-          if (onScanResult) onScanResult(255, 0);
-        }
-      } else if (extraWaiting) {
-        extraWaiting = false; // Consumed by ESP32 extra probe/reset, do not forward to thermostat
-      } else if (mode == MODE_MITM && rep.parityOk) {
-        recordFrame(DIR_ESP_TO_THERM, rawRep, nowMs);
-        txThermostat(rawRep);
+        scanAdvance();
+      }
+      // Anything else (late or corrupted reply) is dropped
+    }
+
+    // 3) Timeouts
+    if (thermPending && nowMs - thermPendingMs >= THERM_REPLY_TIMEOUT_MS) thermPending = false;
+    if (extraWaiting && nowMs - lastBoilerTxMs >= EXTRA_REPLY_TIMEOUT_MS) extraWaiting = false;
+    if (scanWaiting && nowMs - scanSentMs >= EXTRA_REPLY_TIMEOUT_MS) {
+      if (onScanResult) onScanResult(scanNextId, 0);
+      scanAdvance();
+    }
+
+    // 4) Release a thermostat request delayed behind our own probe
+    if (heldValid && !extraWaiting && !scanWaiting) {
+      heldValid = false;
+      if (mode == MODE_MITM && nowMs - heldMs < HELD_REQ_MAX_MS) {
+        forwardThermostatRequest(heldRaw, nowMs);
       }
     }
 
-    if (extraWaiting && nowMs - lastBoilerTxMs >= 200UL) {
-      extraWaiting = false;
-    }
-
-    // Inject on-demand boiler reset / single ID probe / periodic extra ID poll when bus is idle
-    if (!scanActive && !extraWaiting && (nowMs - lastBoilerTxMs >= 130UL)) {
-      uint32_t extraFrame = 0;
+    // 5) Inject our own frame only when the boiler bus is idle (never in Mirror)
+    if (busFreeForInjection(nowMs)) {
       if (pendingReset) {
         pendingReset = false;
-        extraFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_REMOTE_CMD, 0x0100);
-      } else if (pendingProbeId >= 0) {
-        uint8_t pid = (uint8_t)pendingProbeId;
-        pendingProbeId = -1;
-        extraFrame = otEncode(OT_MSG_READ_DATA, pid, 0x0000);
-      } else if (extraPoll && mode == MODE_MITM && (nowMs - lastExtraMs >= 2000UL)) {
-        static const uint8_t EXTRA_IDS[] = {
-          OT_ID_SLAVE_CONFIG, OT_ID_FAN_SPEED, OT_ID_FLAME_CURRENT,
-          OT_ID_FHB_ENTRY, OT_ID_OEM_77, OT_ID_OEM_85, OT_ID_OEM_101
-        };
-        uint8_t eid = EXTRA_IDS[extraPollIdx % (sizeof(EXTRA_IDS) / sizeof(EXTRA_IDS[0]))];
-        extraPollIdx++;
-        lastExtraMs = nowMs;
-        extraFrame = otEncode(OT_MSG_READ_DATA, eid, 0x0000);
-      }
-
-      if (extraFrame != 0) {
-        recordFrame(DIR_ESP_TO_BOILER, extraFrame, nowMs, true);
-        boilerRx.reset();
+        extraId      = OT_ID_REMOTE_CMD;
         extraWaiting = true;
-        lastBoilerTxMs = nowMs;
-        txBoiler(extraFrame);
-      }
-    }
-
-    if (scanActive) {
-      if (scanWaiting) {
-        if (nowMs - scanSentMs >= 160UL) {
-          if (onScanResult) onScanResult(scanNextId, 0);
-          scanNextId++;
-          scanWaiting = false;
-          if (scanNextId > 127) {
-            scanActive = false;
-            if (onScanResult) onScanResult(255, 0);
-          }
-        }
-      } else if (scanNextId <= 127 && (scanSentMs == 0 || nowMs - scanSentMs >= 180UL)) {
-        uint32_t probe = otEncode(OT_MSG_READ_DATA, scanNextId, 0x0000);
-        boilerRx.reset();
-        txBoiler(probe);
+        injectFrame(otEncode(OT_MSG_WRITE_DATA, OT_ID_REMOTE_CMD, 0x0100), nowMs);
+      } else if (pendingProbeId >= 0) {
+        extraId        = (uint8_t)pendingProbeId;
+        pendingProbeId = -1;
+        extraWaiting   = true;
+        injectFrame(otEncode(OT_MSG_READ_DATA, extraId, 0x0000), nowMs);
+      } else if (scanActive && scanNextId <= 127) {
         scanWaiting = true;
         scanSentMs  = nowMs;
+        injectFrame(otEncode(OT_MSG_READ_DATA, scanNextId, 0x0000), nowMs);
+      } else if (extraPollDue(nowMs)) {
+        extraId = extraIdAt(extraPollIdx);
+        extraPollIdx++;
+        lastExtraMs  = nowMs;
+        extraWaiting = true;
+        injectFrame(otEncode(OT_MSG_READ_DATA, extraId, 0x0000), nowMs);
       }
     }
   }

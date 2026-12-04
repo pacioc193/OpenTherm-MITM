@@ -54,17 +54,27 @@ static uint32_t lastBthomeMs    = 0;
 static uint32_t lastBleScanMs   = 0;
 static char     bthomeMac[20]   = "--";
 static char     bthomeHex[64]   = "";
+static uint8_t  bthomeSlot      = 0;
+
+// BLE callbacks run in the Bluetooth task: queue their payloads and apply them in loop()
+static portMUX_TYPE bleMux = portMUX_INITIALIZER_UNLOCKED;
+static uint8_t          pendingBeacon[31];
+static volatile uint8_t pendingBeaconLen = 0;
+static uint8_t          pendingGatt[64];
+static volatile uint8_t pendingGattLen   = 0;
 
 class OtBeaconScanCallbacks : public BLEAdvertisedDeviceCallbacks {
   void onResult(BLEAdvertisedDevice dev) override {
     if (!dev.haveManufacturerData()) return;
     std::string mfg = dev.getManufacturerData();
-    if (otApplyBleBeacon(mitm, (const uint8_t*)mfg.data(), mfg.size(), lastBeaconSeq, millis())) {
-      Serial.printf("BEACON:RX seq=%u mode=%d ch=%d dhw=%d tset=%.1f max_mod=%.0f active=%d\n",
-                    (unsigned)lastBeaconSeq, (int)mitm.mode,
-                    mitm.cmd.chEnable ? 1 : 0, mitm.cmd.dhwEnable ? 1 : 0,
-                    mitm.cmd.tSet, mitm.cmd.maxMod, mitm.cmd.active ? 1 : 0);
-    }
+    size_t n = mfg.size();
+    if (n < 12 || n > sizeof(pendingBeacon)) return;
+    const uint8_t* d = (const uint8_t*)mfg.data();
+    if (d[0] != 0xFF || d[1] != 0xFF || d[2] != 'O' || d[3] != 'T') return;
+    portENTER_CRITICAL(&bleMux);
+    memcpy(pendingBeacon, d, n);
+    pendingBeaconLen = (uint8_t)n;
+    portEXIT_CRITICAL(&bleMux);
   }
 };
 
@@ -99,26 +109,31 @@ static void bleNotifyLine(const char* line) {
 class OtCmdCallbacks : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic* chr) override {
     std::string v = chr->getValue();
-    if (otApplyGattCommand(mitm, (const uint8_t*)v.data(), v.size(), millis())) {
-      Serial.printf("GATT:CMD mode=%d ch=%d tset=%.1f active=%d\n",
-                    (int)mitm.mode, mitm.cmd.chEnable ? 1 : 0,
-                    mitm.cmd.tSet, mitm.cmd.active ? 1 : 0);
-      char stat[64];
-      snprintf(stat, sizeof(stat), "OK: ");
-      otBuildGattStatus(stat + 4, sizeof(stat) - 4, mitm);
-      bleNotifyLine(stat);
-    }
+    size_t n = v.size() > sizeof(pendingGatt) ? sizeof(pendingGatt) : v.size();
+    if (n == 0) return;
+    portENTER_CRITICAL(&bleMux);
+    memcpy(pendingGatt, v.data(), n);
+    pendingGattLen = (uint8_t)n;
+    portEXIT_CRITICAL(&bleMux);
   }
 };
 
 static void updateBTHomeAdvertising() {
   if (!bleAdv) return;
   uint8_t payload[26];
-  ++bthomePacketId;
-  size_t n = (bthomePacketId & 1U) == 0
-      ? buildBTHomeTemps(payload, sizeof(payload), bthomePacketId, mitm.cache)
-      : buildBTHomeBoiler(payload, sizeof(payload), bthomePacketId, 100, mitm.cache);
-  if (n == 0) return;
+  uint32_t nowMs = millis();
+  size_t n = 0;
+  for (uint8_t tries = 0; tries < 3 && n == 0; tries++) {
+    uint8_t slot = bthomeSlot;
+    bthomeSlot = (bthomeSlot + 1U) % 3U;
+    if (!bthomeSlotReady(slot, mitm.cache, nowMs)) continue;
+    uint8_t pid = (uint8_t)(bthomePacketId + 1U);
+    if (slot == 0)      n = buildBTHomeTemps(payload, sizeof(payload), pid, mitm.cache);
+    else if (slot == 1) n = buildBTHomeBoiler(payload, sizeof(payload), pid, 100 /* USB powered */, mitm.cache);
+    else                n = buildBTHomeCounts(payload, sizeof(payload), pid, mitm.cache, mitm.cmd.active);
+    if (n > 0) bthomePacketId = pid;
+  }
+  if (n == 0) return; // No OpenTherm data yet: never broadcast boot-time zeros
 
   // Format hex string (UUID 0xFCD2 little-endian + payload) for UI diagnostics
   snprintf(bthomeHex, sizeof(bthomeHex), "D2FC");
@@ -613,11 +628,46 @@ void setup() {
   server.begin();
 }
 
+static void drainBleCommands(uint32_t now) {
+  if (pendingBeaconLen > 0) {
+    uint8_t buf[31];
+    portENTER_CRITICAL(&bleMux);
+    uint8_t n = pendingBeaconLen;
+    memcpy(buf, pendingBeacon, n);
+    pendingBeaconLen = 0;
+    portEXIT_CRITICAL(&bleMux);
+    if (otApplyBleBeacon(mitm, buf, n, lastBeaconSeq, now)) {
+      Serial.printf("BEACON:RX seq=%u mode=%d ch=%d dhw=%d tset=%.1f max_mod=%.0f active=%d\n",
+                    (unsigned)lastBeaconSeq, (int)mitm.mode,
+                    mitm.cmd.chEnable ? 1 : 0, mitm.cmd.dhwEnable ? 1 : 0,
+                    mitm.cmd.tSet, mitm.cmd.maxMod, mitm.cmd.active ? 1 : 0);
+    }
+  }
+  if (pendingGattLen > 0) {
+    uint8_t buf[64];
+    portENTER_CRITICAL(&bleMux);
+    uint8_t n = pendingGattLen;
+    memcpy(buf, pendingGatt, n);
+    pendingGattLen = 0;
+    portEXIT_CRITICAL(&bleMux);
+    if (otApplyGattCommand(mitm, buf, n, now)) {
+      Serial.printf("GATT:CMD mode=%d ch=%d tset=%.1f active=%d\n",
+                    (int)mitm.mode, mitm.cmd.chEnable ? 1 : 0,
+                    mitm.cmd.tSet, mitm.cmd.active ? 1 : 0);
+      char stat[64];
+      snprintf(stat, sizeof(stat), "OK: ");
+      otBuildGattStatus(stat + 4, sizeof(stat) - 4, mitm);
+      bleNotifyLine(stat);
+    }
+  }
+}
+
 void loop() {
   uint32_t now = millis();
   pollSerial();
+  drainBleCommands(now);
   mitm.loop(now);
-  if (now - lastBthomeMs >= 2500UL) {
+  if (now - lastBthomeMs >= 1000UL) {
     lastBthomeMs = now;
     updateBTHomeAdvertising();
   }
