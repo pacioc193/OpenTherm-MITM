@@ -6,18 +6,16 @@
 
 // Dual BTHome v2 advertising payload builders (Service Data UUID 0xFCD2, unencrypted).
 // Portable between ESP32 and XIAO nRF52840.
-// Object IDs are strictly ordered low-to-high per BTHome v2 spec, and Packet A / B
-// use disjoint Object IDs so Home Assistant & Shelly BLU Gateway merge them cleanly
-// into one device without overwriting each other:
+// Strictly broadcasts REAL sensors supported by EMOS 2801-OT + Immergas VICTRIX 24 TT ErP.
+// Both Packet A and Packet B are 18 bytes (identical AD length for Adafruit BLEAdvertising).
 //
 // Packet A (Temperatures, 18 bytes):
 //   0x00 = packet_id (uint8)
-//   0x02 = temperature (sint16, 0.01 C) x5 -> boilerTemp, returnTemp, dhwTemp, roomTemp, tSet
+//   0x02 = temperature (sint16, 0.01 C) x5 -> boilerTemp, dhwTemp, roomTemp, tSet, roomSetpoint
 //
-// Packet B (Boiler State & Diagnostics, 22 bytes):
+// Packet B (Boiler State & Diagnostics, 18 bytes):
 //   0x00 = packet_id (uint8)
 //   0x01 = battery % (uint8)
-//   0x04 = pressure (uint24, 0.01 hPa; 1 bar = 1000 hPa) -> pressure
 //   0x0F = generic boolean -> chActive
 //   0x10 = power boolean   -> dhwActive
 //   0x1D = heat boolean    -> flameOn
@@ -43,10 +41,10 @@ static inline size_t buildBTHomeTemps(uint8_t* out,
     out[i++] = (uint8_t)((v >> 8) & 0xFF);
   };
   putTemp(c.boilerTemp);
-  putTemp(c.returnTemp);
   putTemp(c.dhwTemp);
   putTemp(c.roomTemp);
   putTemp(c.tSet);
+  putTemp(c.roomSetpoint);
 
   return i;
 }
@@ -56,7 +54,7 @@ static inline size_t buildBTHomeBoiler(uint8_t* out,
                                        uint8_t packetId,
                                        uint8_t batteryPct,
                                        const BoilerCache& c) {
-  if (maxLen < 22) return 0;
+  if (maxLen < 18) return 0;
   size_t i = 0;
 
   out[i++] = 0x40; // BTHome v2, unencrypted
@@ -65,13 +63,6 @@ static inline size_t buildBTHomeBoiler(uint8_t* out,
 
   out[i++] = 0x01; // battery %
   out[i++] = batteryPct;
-
-  // 0x04: pressure in 0.01 hPa (1 bar = 1000 hPa -> bar * 100000)
-  uint32_t press = (c.pressure > 0.0f) ? (uint32_t)(c.pressure * 100000.0f + 0.5f) : 0UL;
-  out[i++] = 0x04;
-  out[i++] = (uint8_t)(press & 0xFF);
-  out[i++] = (uint8_t)((press >> 8) & 0xFF);
-  out[i++] = (uint8_t)((press >> 16) & 0xFF);
 
   out[i++] = 0x0F; // CH active
   out[i++] = c.chActive ? 1 : 0;

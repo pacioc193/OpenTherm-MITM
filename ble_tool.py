@@ -87,7 +87,7 @@ async def run_bthome_reader():
         last_pkt[device.address] = parsed["packet_id"]
         name = device.name or adv.local_name or TARGET_NAME
         if parsed["temps"]:
-            labels = ["BoilerT", "ReturnT", "DhwT", "RoomT", "TSet"]
+            labels = ["BoilerT", "DhwT", "RoomT", "TSet", "RoomSet"]
             t_str = "  ".join(
                 f"{labels[idx] if idx < len(labels) else f'T{idx}'}={val:.2f}C"
                 for idx, val in enumerate(parsed["temps"])

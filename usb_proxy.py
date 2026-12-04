@@ -431,7 +431,7 @@ async function refresh(){
     }
     const btParts=[];
     if(j.bthome_temps && j.bthome_temps.length){
-      const lbl=['BoilerT','ReturnT','DhwT','RoomT','TSet'];
+      const lbl=['BoilerT','DhwT','RoomT','TSet','RoomSet'];
       btParts.push('<b>TEMPS:</b> '+j.bthome_temps.map((v,i)=>(lbl[i]||('T'+i))+'=<code>'+v.toFixed(2)+'&deg;C</code>').join(' | '));
     }
     const b2=[];
@@ -795,7 +795,7 @@ def ble_worker_thread():
                     payload = (adv.service_data or {}).get(BTHOME_UUID)
                     if payload:
                         seen_bthome.setdefault(device.address, []).append((payload, adv.rssi))
-                    if name == "OT-MITM" or (found_dev and device.address == found_dev.address):
+                    if name in ("OT-MITM", "OT") or (found_dev and device.address == found_dev.address):
                         if found_dev is None:
                             found_dev = device
                             for prev_p, prev_r in seen_bthome.get(device.address, []):

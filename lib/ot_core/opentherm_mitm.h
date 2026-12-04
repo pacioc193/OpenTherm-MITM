@@ -57,18 +57,18 @@ struct BoilerCache {
   bool     fault          = false;
   uint8_t  faultCode      = 0;
   bool     manualOverride = false;
-  float    tSet           = 45.0f;
-  float    boilerTemp     = 42.5f;
-  float    returnTemp     = 36.0f;
-  float    dhwTemp        = 48.0f;
-  float    dhwSetpoint    = 50.0f;
-  float    maxChSetpoint  = 65.0f;
-  float    roomTemp       = 21.0f;
-  float    roomSetpoint   = 20.0f;
-  float    outsideTemp    = 12.0f;
+  float    tSet           = 0.0f;
+  float    boilerTemp     = 0.0f;
+  float    returnTemp     = 0.0f;
+  float    dhwTemp        = 0.0f;
+  float    dhwSetpoint    = 0.0f;
+  float    maxChSetpoint  = 0.0f;
+  float    roomTemp       = 0.0f;
+  float    roomSetpoint   = 0.0f;
+  float    outsideTemp    = 0.0f;
   float    maxModulation  = 100.0f;
-  float    modulation     = 25.0f;
-  float    pressure       = 1.4f;
+  float    modulation     = 0.0f;
+  float    pressure       = 0.0f;
   float    dhwFlow        = 0.0f;
   int16_t  exhaustTemp    = 0;
   uint16_t oemDiag        = 0;
@@ -153,11 +153,28 @@ struct OpenThermMitm {
   bool thermRxIdleHigh = true;  // Pin 4 of EL 357N has pull-up 392 -> idle HIGH
   bool boilerTxIdleHi  = false; // :L7 base idle LOW
 
+  void seedFakeDefaults() {
+    if (cache.boilerTemp == 0.0f && cache.dhwTemp == 0.0f) {
+      cache.tSet          = 45.0f;
+      cache.boilerTemp    = 42.5f;
+      cache.returnTemp    = 36.0f;
+      cache.dhwTemp       = 48.0f;
+      cache.dhwSetpoint   = 50.0f;
+      cache.maxChSetpoint = 65.0f;
+      cache.roomTemp      = 21.0f;
+      cache.roomSetpoint  = 20.0f;
+      cache.outsideTemp   = 12.0f;
+      cache.modulation    = 25.0f;
+      cache.pressure      = 1.4f;
+    }
+  }
+
   void start() {
     thermRx.invert  = thermTxInvert;
     boilerRx.invert = boilerRxInvert;
     pins.writeBoilerTx(boilerTxIdleHi);
     pins.writeThermostatRx(thermRxIdleHigh);
+    if (mode == MODE_FAKE_BOILER) seedFakeDefaults();
   }
 
   void txBoiler(uint32_t frame32) {
@@ -183,6 +200,7 @@ struct OpenThermMitm {
     boilerRx.reset();
     pins.writeBoilerTx(boilerTxIdleHi);
     pins.writeThermostatRx(thermRxIdleHigh);
+    if (mode == MODE_FAKE_BOILER) seedFakeDefaults();
   }
 
   void setRemoteCommand(bool chOn, float flowTemp, uint32_t watchdogSec, uint32_t nowMs) {
@@ -351,10 +369,12 @@ struct OpenThermMitm {
       case OT_ID_REL_MOD_LEVEL: cache.modulation = otToFloat(rep.value); break;
       case OT_ID_CH_PRESSURE:   cache.pressure   = otToFloat(rep.value); break;
       case OT_ID_DHW_FLOW:      cache.dhwFlow    = otToFloat(rep.value); break;
-      case OT_ID_BOILER_TEMP:   cache.boilerTemp  = otToFloat(rep.value); break;
-      case OT_ID_DHW_TEMP:      cache.dhwTemp     = otToFloat(rep.value); break;
-      case OT_ID_OUTSIDE_TEMP:  cache.outsideTemp = otToFloat(rep.value); break;
-      case OT_ID_RETURN_TEMP:   cache.returnTemp  = otToFloat(rep.value); break;
+      case OT_ID_BOILER_TEMP:     cache.boilerTemp    = otToFloat(rep.value); break;
+      case OT_ID_DHW_TEMP:        cache.dhwTemp       = otToFloat(rep.value); break;
+      case OT_ID_OUTSIDE_TEMP:    cache.outsideTemp   = otToFloat(rep.value); break;
+      case OT_ID_RETURN_TEMP:     cache.returnTemp    = otToFloat(rep.value); break;
+      case OT_ID_DHW_SETPOINT:    cache.dhwSetpoint   = otToFloat(rep.value); break;
+      case OT_ID_MAX_CH_SETPOINT: cache.maxChSetpoint = otToFloat(rep.value); break;
       case OT_ID_EXHAUST_TEMP:  cache.exhaustTemp = (int16_t)rep.value; break;
       case OT_ID_MAX_CAP_MIN_MOD:
         cache.maxKw     = (uint8_t)((rep.value >> 8) & 0xFF);

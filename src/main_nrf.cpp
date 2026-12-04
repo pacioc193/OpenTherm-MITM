@@ -486,13 +486,12 @@ struct BthomeSnap {
   bool    flame      = false;
   bool    fault      = false;
   uint8_t faultCode  = 0;
-  float   pressure   = 0.0f;
   float   modulation = 0.0f;
   float   boilerT    = 0.0f;
-  float   returnT    = 0.0f;
   float   dhwT       = 0.0f;
   float   roomT      = 0.0f;
   float   tSet       = 0.0f;
+  float   roomSet    = 0.0f;
 };
 static BthomeSnap lastSnap;
 static uint32_t   lastForceAdvMs = 0;
@@ -521,17 +520,16 @@ static void updateBTHomeAdvertising(uint32_t nowMs, int8_t forceType = -1) {
   lastSnap.valid = true;
   if (isTemps) {
     lastSnap.boilerT = mitm.cache.boilerTemp;
-    lastSnap.returnT = mitm.cache.returnTemp;
     lastSnap.dhwT    = mitm.cache.dhwTemp;
     lastSnap.roomT   = mitm.cache.roomTemp;
     lastSnap.tSet    = mitm.cache.tSet;
+    lastSnap.roomSet = mitm.cache.roomSetpoint;
   } else {
     lastSnap.ch         = mitm.cache.chActive;
     lastSnap.dhw        = mitm.cache.dhwActive;
     lastSnap.flame      = mitm.cache.flameOn;
     lastSnap.fault      = mitm.cache.fault;
     lastSnap.faultCode  = mitm.cache.faultCode;
-    lastSnap.pressure   = mitm.cache.pressure;
     lastSnap.modulation = mitm.cache.modulation;
   }
 
@@ -541,14 +539,7 @@ static void updateBTHomeAdvertising(uint32_t nowMs, int8_t forceType = -1) {
   }
   Bluefruit.Advertising.clearData();
   Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
-  Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, svcData, 2 + n);
-  // Workaround for Adafruit BLEAdvertising::_start() static gap_adv.adv_data.len bug:
-  // BOILER is 29 bytes total (3 flags + 26 svcData); TEMPS is 25 bytes (3 flags + 22 svcData).
-  // Adding a 4-byte Short Local Name ("OT") makes TEMPS also exactly 29 bytes!
-  if (isTemps) {
-    const uint8_t shortName[2] = {'O', 'T'};
-    Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SHORT_LOCAL_NAME, shortName, 2);
-  }
+  Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, svcData, 2 + n); // Both packets are 18B (+3B flags = 25B total)
   Bluefruit.ScanResponse.clearData();
   Bluefruit.ScanResponse.addName();
   Bluefruit.Advertising.restartOnDisconnect(true);
@@ -566,15 +557,14 @@ static int8_t checkBthomeChange(uint32_t nowMs) {
                  (mitm.cache.dhwActive != lastSnap.dhw) ||
                  (mitm.cache.fault != lastSnap.fault) ||
                  (mitm.cache.faultCode != lastSnap.faultCode) ||
-                 diffGe(mitm.cache.pressure, lastSnap.pressure, 0.10f) ||
                  diffGe(mitm.cache.modulation, lastSnap.modulation, 5.0f);
   if (boilChg && (nowMs - lastForceAdvMs >= 1500UL)) return 1;
 
   bool tempChg = diffGe(mitm.cache.boilerTemp, lastSnap.boilerT, 0.25f) ||
-                 diffGe(mitm.cache.returnTemp, lastSnap.returnT, 0.25f) ||
                  diffGe(mitm.cache.dhwTemp, lastSnap.dhwT, 0.25f) ||
                  diffGe(mitm.cache.roomTemp, lastSnap.roomT, 0.25f) ||
-                 diffGe(mitm.cache.tSet, lastSnap.tSet, 0.25f);
+                 diffGe(mitm.cache.tSet, lastSnap.tSet, 0.25f) ||
+                 diffGe(mitm.cache.roomSetpoint, lastSnap.roomSet, 0.25f);
   if (tempChg && (nowMs - lastForceAdvMs >= 2000UL)) return 0;
 
   return -1;
