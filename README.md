@@ -131,6 +131,10 @@ On Linux/macOS use `pio run -e esp32dev|esp32c3|esp32s3|xiao_nrf52840 -t upload`
 Resistor `103` and pin 4 of the `EL 357N` must be lifted so the gateway is physically in series between the
 thermostat MCU and the OpenTherm interface. **Remove the batteries before connecting USB-C to the XIAO.**
 
+## License
+
+[MIT](LICENSE)
+
 ## Disclaimer
 
 This project interferes with the control of a gas appliance. It is provided as-is, without any warranty.
