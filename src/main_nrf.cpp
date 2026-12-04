@@ -487,25 +487,21 @@ static void updateBTHomeAdvertising(uint32_t nowMs) {
   lastAdvMs = nowMs;
 
   uint8_t svcData[28];
-  // 16-bit Service Data UUID 0xFCD2 (little-endian: 0xD2, 0xFC) + 4-slot 21-byte BTHome v2 payload
+  // 16-bit Service Data UUID 0xFCD2 (little-endian: 0xD2, 0xFC) + 3-slot 24-byte BTHome v2 payload
   svcData[0] = 0xD2;
   svcData[1] = 0xFC;
   ++bthomePacketId;
   uint8_t slot = bthomeSlot;
-  bthomeSlot = (bthomeSlot + 1U) & 3U;
+  bthomeSlot = (bthomeSlot + 1U) % 3U;
 
   size_t n = 0;
   if (slot == 0) {
-    n = buildBTHomeTemps(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache);
+    uint32_t vdd = pwrLastVddMv ? pwrLastVddMv : 3000UL;
+    n = buildBTHomeTemps(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache, vdd);
   } else if (slot == 1) {
     n = buildBTHomeBoiler(svcData + 2, sizeof(svcData) - 2, bthomePacketId, getCachedBatteryPct(nowMs), mitm.cache);
-  } else if (slot == 2) {
-    uint32_t vdd = pwrLastVddMv ? pwrLastVddMv : 3000UL;
-    n = buildBTHomeExtra(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache,
-                         (uint8_t)mitm.mode, mitm.cmd.active, vdd);
   } else {
-    uint16_t uptimeMin = (uint16_t)((nowMs / 60000UL) & 0xFFFFU);
-    n = buildBTHomeOem(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache, uptimeMin);
+    n = buildBTHomeCounts(svcData + 2, sizeof(svcData) - 2, bthomePacketId, mitm.cache, mitm.cmd.active);
   }
 
   if (Bluefruit.Advertising.isRunning()) {
@@ -514,7 +510,7 @@ static void updateBTHomeAdvertising(uint32_t nowMs) {
   }
   Bluefruit.Advertising.clearData();
   Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
-  Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, svcData, 2 + n); // All 4 packets are 21B (+3B flags = 28B total)
+  Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, svcData, 2 + n); // All 3 packets are 24B (+3B flags +4B AD/UUID = 31B total)
   Bluefruit.ScanResponse.clearData();
   Bluefruit.ScanResponse.addName();
   Bluefruit.Advertising.restartOnDisconnect(true);

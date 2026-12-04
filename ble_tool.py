@@ -41,7 +41,7 @@ MODE_MAP = {"fake": 0, "mirror": 1, "mitm": 2, "keep": 0xFF}
 def decode_bthome_v2(data: bytes):
     if not data or (data[0] & 0xE0) != 0x40:
         return None
-    out = {"packet_id": None, "temps": [], "distances": [], "voltages": []}
+    out = {"packet_id": None, "temps": [], "mods": [], "counts": []}
     i = 1
     while i < len(data):
         oid = data[i]
@@ -56,41 +56,42 @@ def decode_bthome_v2(data: bytes):
         elif oid == 0x04 and i + 2 < len(data):
             raw = data[i] | (data[i + 1] << 8) | (data[i + 2] << 16)
             out["bar"] = raw / 100000.0; i += 3
+        elif oid == 0x09 and i < len(data):
+            out["counts"].append(data[i]); i += 1
         elif oid == 0x0B and i + 2 < len(data):
             raw = data[i] | (data[i + 1] << 8) | (data[i + 2] << 16)
             out["power_w"] = raw / 100.0; i += 3
+        elif oid == 0x0C and i + 1 < len(data):
+            out["vdd_v"] = struct.unpack_from("<H", data, i)[0] / 1000.0; i += 2
         elif oid == 0x0F and i < len(data):
             out["ch"] = bool(data[i]); i += 1
         elif oid == 0x10 and i < len(data):
             out["dhw"] = bool(data[i]); i += 1
+        elif oid == 0x16 and i < len(data):
+            out["mitm_active"] = bool(data[i]); i += 1
         elif oid == 0x1D and i < len(data):
             out["flame"] = bool(data[i]); i += 1
         elif oid == 0x26 and i < len(data):
             out["fault"] = bool(data[i]); i += 1
         elif oid == 0x2E and i < len(data):
-            out["mod"] = data[i]; i += 1
+            out["mods"].append(data[i]); i += 1
         elif oid == 0x3D and i + 1 < len(data):
-            out["fault_code"] = struct.unpack_from("<H", data, i)[0]; i += 2
-        elif oid == 0x3F and i + 1 < len(data):
-            raw = struct.unpack_from("<h", data, i)[0]
-            out["rotation"] = raw / 10.0; i += 2
-        elif oid == 0x40 and i + 1 < len(data):
-            out["distances"].append(struct.unpack_from("<H", data, i)[0]); i += 2
+            out["counts"].append(struct.unpack_from("<H", data, i)[0]); i += 2
         elif oid == 0x43 and i + 1 < len(data):
             out["current"] = struct.unpack_from("<H", data, i)[0] / 1000.0; i += 2
-        elif oid == 0x44 and i + 1 < len(data):
-            out["speed"] = struct.unpack_from("<H", data, i)[0] / 100.0; i += 2
-        elif oid == 0x46 and i < len(data):
-            out["uv"] = data[i] / 10.0; i += 1
-        elif oid == 0x4A and i + 1 < len(data):
-            out["voltages"].append(struct.unpack_from("<H", data, i)[0] / 10.0); i += 2
         else:
             break
+    if out["mods"]:
+        out["mod"] = out["mods"][0]
+        if len(out["mods"]) > 1:
+            out["max_mod"] = out["mods"][1]
+    if out["counts"]:
+        out["fault_code"] = out["counts"][0]
     return out
 
 
 async def run_bthome_reader():
-    print(f"[BLE] Listening for 4-packet BTHome v2 (0xFCD2) from '{TARGET_NAME}' (Ctrl+C to stop)...")
+    print(f"[BLE] Listening for 3-packet BTHome v2 (0xFCD2) from '{TARGET_NAME}' (Ctrl+C to stop)...")
     last_pkt = {}
 
     def on_detect(device, adv):
@@ -111,8 +112,9 @@ async def run_bthome_reader():
                 f"{labels[idx] if idx < len(labels) else f'T{idx}'}={val:.2f}C"
                 for idx, val in enumerate(parsed["temps"])
             )
+            vdd = f"  VDD={parsed['vdd_v']:.3f}V" if "vdd_v" in parsed else ""
             print(
-                f"[TEMPS  | {name} {device.address} | {adv.rssi} dBm] pkt={parsed['packet_id']:3d}  {t_str}",
+                f"[TEMPS  | {name} {device.address} | {adv.rssi} dBm] pkt={parsed['packet_id']:3d}  {t_str}{vdd}",
                 flush=True,
             )
         elif "battery" in parsed:
@@ -121,30 +123,22 @@ async def run_bthome_reader():
                 f"CH={'ON' if parsed.get('ch') else 'off'}  "
                 f"DHW={'ON' if parsed.get('dhw') else 'off'}  "
                 f"Flame={'ON' if parsed.get('flame') else 'off'}  "
-                f"Fault={'ON' if parsed.get('fault') else 'off'}(E{parsed.get('fault_code',0):03d})  "
-                f"Mod={parsed.get('mod',0)}%  FlameCur={parsed.get('current',0.0):.2f}  Bat={parsed.get('battery',0)}%",
+                f"Fault={'ON' if parsed.get('fault') else 'off'}  "
+                f"Mod={parsed.get('mod',0)}%  MaxMod={parsed.get('max_mod',0)}%  "
+                f"Power={parsed.get('power_w',0.0):.0f}W  FlameCur={parsed.get('current',0.0):.2f}A  "
+                f"Bat={parsed.get('battery',0)}%",
                 flush=True,
             )
-        elif "power_w" in parsed:
-            volts = parsed.get("voltages", [])
-            vdd = volts[0] if len(volts) > 0 else 0.0
-            max_mod = volts[1] if len(volts) > 1 else 0.0
-            print(
-                f"[EXTRA  | {name} {device.address} | {adv.rssi} dBm] pkt={parsed['packet_id']:3d}  "
-                f"Power={parsed.get('power_w',0.0):.0f}W  FanSet={parsed.get('rotation',0.0):.0f}Hz  "
-                f"FanAct={parsed.get('speed',0.0):.0f}Hz  MITM={parsed.get('uv',0.0):.1f}  "
-                f"VDD={vdd:.1f}V  MaxMod={max_mod:.0f}%",
-                flush=True,
-            )
-        elif parsed.get("distances"):
-            d = parsed["distances"]
-            labels = ["FHB", "OEM77", "OEM85", "OEM101", "SlaveCfg", "UpMin"]
-            o_str = "  ".join(
-                f"{labels[idx] if idx < len(labels) else f'D{idx}'}={val}"
-                for idx, val in enumerate(d)
+        elif parsed.get("counts"):
+            c = parsed["counts"]
+            labels = ["Err", "FHB", "FanSet", "FanAct", "MemberID", "OEM77", "OEM85", "OEM101"]
+            c_str = "  ".join(
+                f"{labels[idx] if idx < len(labels) else f'C{idx}'}={val}"
+                for idx, val in enumerate(c)
             )
             print(
-                f"[OEM    | {name} {device.address} | {adv.rssi} dBm] pkt={parsed['packet_id']:3d}  {o_str}",
+                f"[COUNTS | {name} {device.address} | {adv.rssi} dBm] pkt={parsed['packet_id']:3d}  "
+                f"MITM={'ON' if parsed.get('mitm_active') else 'off'}  {c_str}",
                 flush=True,
             )
 
