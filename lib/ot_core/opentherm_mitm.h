@@ -500,7 +500,7 @@ struct OpenThermMitm {
     }
 
     // Inject on-demand boiler reset / single ID probe / periodic extra ID poll when bus is idle
-    if (!scanActive && !extraWaiting && (nowMs - lastBoilerTxMs >= 160UL)) {
+    if (!scanActive && !extraWaiting && (nowMs - lastBoilerTxMs >= 130UL)) {
       uint32_t extraFrame = 0;
       if (pendingReset) {
         pendingReset = false;
@@ -509,10 +509,10 @@ struct OpenThermMitm {
         uint8_t pid = (uint8_t)pendingProbeId;
         pendingProbeId = -1;
         extraFrame = otEncode(OT_MSG_READ_DATA, pid, 0x0000);
-      } else if (extraPoll && mode == MODE_MITM && (nowMs - lastExtraMs >= 2500UL)) {
+      } else if (extraPoll && mode == MODE_MITM && (nowMs - lastExtraMs >= 2000UL)) {
         static const uint8_t EXTRA_IDS[] = {
-          OT_ID_FAN_SPEED, OT_ID_FLAME_CURRENT, OT_ID_FHB_ENTRY,
-          OT_ID_OEM_77, OT_ID_OEM_85, OT_ID_OEM_101
+          OT_ID_SLAVE_CONFIG, OT_ID_FAN_SPEED, OT_ID_FLAME_CURRENT,
+          OT_ID_FHB_ENTRY, OT_ID_OEM_77, OT_ID_OEM_85, OT_ID_OEM_101
         };
         uint8_t eid = EXTRA_IDS[extraPollIdx % (sizeof(EXTRA_IDS) / sizeof(EXTRA_IDS[0]))];
         extraPollIdx++;

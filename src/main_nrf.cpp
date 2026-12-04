@@ -676,6 +676,12 @@ void loop() {
   uint32_t sleepMs = (mitm.scanActive || mitm.extraWaiting || mitm.pendingReset || mitm.pendingProbeId >= 0)
       ? 20UL
       : (nextAdvIn > 1000UL ? 1000UL : nextAdvIn);
+  if (mitm.extraPoll && mitm.mode == MODE_MITM && !mitm.scanActive && !mitm.extraWaiting &&
+      (now - mitm.lastExtraMs >= 2000UL)) {
+    uint32_t sinceTx = now - mitm.lastBoilerTxMs;
+    uint32_t extraIn = (sinceTx >= 130UL) ? 1UL : (132UL - sinceTx);
+    if (extraIn < sleepMs) sleepMs = extraIn;
+  }
 
   if (sleepMs > 0 &&
       !mitm.thermRx.frameReady && !mitm.boilerRx.frameReady &&
