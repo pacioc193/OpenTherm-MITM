@@ -42,14 +42,14 @@ static inline bool otApplyKeyValue(OpenThermMitm& mitm,
   bool fake = (mitm.mode == MODE_FAKE_BOILER);
   if      (strcmp(key, "ch")         == 0) { r.chEnable = (val != 0);  if (fake) { c.chActive = r.chEnable; c.manualOverride = true; } }
   else if (strcmp(key, "dhw")        == 0) { r.dhwEnable = (val != 0); if (fake) { c.dhwActive = r.dhwEnable; c.manualOverride = true; } }
-  else if (strcmp(key, "tset")       == 0) { r.tSet = val; }
+  else if (strcmp(key, "tset")       == 0) { r.tSet = otSafeFlow(val); }
   else if (strcmp(key, "max_mod")    == 0) { r.maxMod = val; c.maxModulation = val; }
   else if (strcmp(key, "wd")         == 0) {
     if (val <= 0.0f) { r.active = false; }
     else { r.active = true; r.expiresMs = nowMs + (uint32_t)(val * 60.0f) * 1000UL; }
   }
   else if (strcmp(key, "dhw_set")    == 0) { c.dhwSetpoint = val; r.dhwSetpoint = val; r.overrideDhwSet = true; }
-  else if (strcmp(key, "max_ch")     == 0) { c.maxChSetpoint = val; r.maxChSetpoint = val; r.overrideMaxCh = true; }
+  else if (strcmp(key, "max_ch")     == 0) { val = otSafeFlow(val); c.maxChSetpoint = val; r.maxChSetpoint = val; r.overrideMaxCh = true; }
   // Fake Boiler / diagnostics settings
   else if (strcmp(key, "boiler_t")   == 0) { c.boilerTemp = val; c.manualOverride = true; }
   else if (strcmp(key, "return_t")   == 0) { c.returnTemp = val; c.manualOverride = true; }

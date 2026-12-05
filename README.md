@@ -34,9 +34,23 @@ boilers (they answer `UNKNOWN-DATA-ID`).
 Remote overrides are protected by a **watchdog** (`wd`, minutes): when it expires the thermostat's own values pass
 through again. Setpoints are **clamped** to the ranges the boiler reports (ID 48 / ID 49).
 
-In `mitm` mode the gateway arbitrates the boiler bus: its own frames (background polling, ID probe, boiler reset,
-ID scan) are only sent when no thermostat request is waiting for a reply, and boiler replies are routed by Data ID,
-so the thermostat never loses a reply.
+### Child-safety flow cap
+
+On top of the ID 49 range, the CH flow setpoint is limited by a **compile-time hard cap**,
+`OT_CH_SAFE_MAX_C` in [`opentherm_mitm.h`](lib/ot_core/opentherm_mitm.h), **65 °C** by default (change it with
+`-DOT_CH_SAFE_MAX_C=xx` in `build_flags`). In `mitm` mode no `TSet` (ID 1) or `MaxTSet` (ID 57) write above the cap
+reaches the boiler, whoever asks for it: command beacon, BLE GATT, HTTP/serial, or the thermostat itself. It
+cannot be raised at runtime.
+
+65 °C is the **absolute** ceiling, meant to be reached only for a few minutes of warm-up at the start of a heating
+run. The **normal** ceiling of continuous operation is 55 °C and is enforced by the controller that drives the
+gateway (the Shelly heating script and Home Assistant), which knows when a run starts and ramps the setpoint back
+down afterwards; the gateway cannot tell warm-up from steady state. Radiators are never hotter than the water
+inside them: at 55 °C a burn on bare metal needs about 10 s of contact (EN ISO 13732-1), at 60–65 °C only 1–4 s,
+so anything above 55 °C must stay brief (radiators lag the boiler by minutes). The cap does not apply in `mirror`
+mode (frames are not modified there) and does not touch domestic hot water. The boiler regulates around the
+setpoint, so the real flow can briefly overshoot by a few degrees: set the boiler's own maximum CH temperature
+accordingly as a last line of defence.
 
 ## Immergas-specific Data IDs
 
@@ -72,7 +86,7 @@ BTHome has no "RPM" or "modulation" object types, so some values use the closest
 ## Remote control
 
 - **BLE GATT** (both boards): service `6e400001-b5a3-f393-e0a9-e50e24dcca9e`, write `key=val` pairs to
-  `…0002`, read/notify status on `…0003`. Example: `mode=mitm ch=1 tset=58.5 max_mod=80 wd=15`.
+  `…0002`, read/notify status on `…0003`. Example: `mode=mitm ch=1 tset=48.5 max_mod=80 wd=15`.
   Keys: `mode, ch, dhw, tset, max_mod, wd, dhw_set, max_ch, scan, probe, reset_boiler, extra_poll`, plus
   fake-boiler values (`boiler_t, return_t, dhw_t, out_t, mod, bar, flame, fault, fault_code, manual`).
   The legacy 4-byte binary command `[mode, chOn, tSet*2, wd_min]` is still accepted.

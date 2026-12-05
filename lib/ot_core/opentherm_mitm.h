@@ -127,6 +127,47 @@ static inline float otClampF(float v, float lo, float hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
 
+// ---------------------------------------------------------------------------------------------
+// CHILD-SAFETY HARD CAP on the central-heating flow temperature (radiator surface temperature).
+//
+// No CH flow setpoint (ID 1) and no max-CH setpoint (ID 57) above this value ever leaves the
+// gateway towards the boiler in MITM mode, whatever asks for it: Shelly command beacon, BLE GATT,
+// HTTP/serial (ESP32), or the room thermostat itself. It is applied ON TOP of the range the boiler
+// reports with ID 49 (the lower of the two wins) and cannot be changed at runtime: it is a
+// compile-time constant (override with -DOT_CH_SAFE_MAX_C=xx in platformio.ini build_flags).
+//
+// Two levels, by design:
+//   * 65 C, here: the ABSOLUTE ceiling. It is only meant to be reached for a few minutes during
+//     the warm-up at the start of a heating run (cold water in the loop, boost, a room far behind).
+//   * 55 C: the NORMAL ceiling of continuous operation. It is enforced by the layers that know
+//     when a run starts (Shelly heating script OT_NORM / OT_MAX, Home Assistant package), which
+//     ramp the setpoint back down after the warm-up window. The gateway cannot tell warm-up from
+//     steady state, so it only guarantees the absolute ceiling.
+//
+// Why these values: a radiator surface is at most as hot as the water inside. EN ISO 13732-1 gives
+// a burn threshold for metal of about 55 C for 10 s of contact, 51 C for 1 min and 48 C for 10 min,
+// while at 60-65 C a burn takes 1-4 s (a toddler's withdrawal reaction is slower than an adult's).
+// 55 C leaves several seconds of margin on a bare radiator or pipe and is the upper end of the
+// condensing range of the boiler; 65 C does NOT leave that margin, which is why it must stay short:
+// radiators lag the boiler by minutes, so a brief warm-up barely raises their surface above 55 C.
+// Normal weather-compensated operation stays lower still (35-50 C). The boiler regulates around the
+// setpoint: the real flow can overshoot by a few degrees for a short time after ignition.
+//
+// Not covered: Mirror mode (the thermostat drives the boiler line directly, the gateway cannot
+// modify frames) and domestic hot water (ID 56, it does not reach the radiators).
+// ---------------------------------------------------------------------------------------------
+#ifndef OT_CH_SAFE_MAX_C
+#define OT_CH_SAFE_MAX_C 65
+#endif
+static const float OT_CH_SAFE_MAX = (float)(OT_CH_SAFE_MAX_C);
+
+// Clamp a requested flow temperature to the hard cap only (used where commands are received,
+// so that status/telemetry show the value that will really be used)
+static inline float otSafeFlow(float v) {
+  if (v != v) return 0.0f; // NaN
+  return v > OT_CH_SAFE_MAX ? OT_CH_SAFE_MAX : v;
+}
+
 struct OpenThermMitm {
   static const uint8_t LOG_SIZE = 32;
   static const uint8_t MAX_IDS  = 24;
@@ -272,7 +313,7 @@ struct OpenThermMitm {
   void setRemoteCommand(bool chOn, float flowTemp, uint32_t watchdogSec, uint32_t nowMs) {
     cmd.active    = true;
     cmd.chEnable  = chOn;
-    cmd.tSet      = flowTemp;
+    cmd.tSet      = otSafeFlow(flowTemp);
     cmd.expiresMs = nowMs + watchdogSec * 1000UL;
   }
 
@@ -493,7 +534,30 @@ struct OpenThermMitm {
     cache.markSeen(req.id, nowMs);
   }
 
-  // Apply the remote MITM override to one thermostat request (values clamped to boiler ranges)
+  // Highest CH flow setpoint that may be sent to the boiler: boiler range (ID 49) and child-safety cap
+  float chHardMax() const {
+    float hi = (float)cache.chMax;
+    return hi > OT_CH_SAFE_MAX ? OT_CH_SAFE_MAX : hi;
+  }
+  float chHardMin() const {
+    float lo = (float)cache.chMin, hi = chHardMax();
+    return lo > hi ? hi : lo;
+  }
+
+  // Child-safety cap for frames that are NOT overridden (thermostat pass-through in MITM mode):
+  // a thermostat WRITE of TSet (ID 1) or MaxTSet (ID 57) above the cap is lowered to the cap.
+  uint32_t applySafetyCap(const OpenThermFrame& req, uint32_t rawReq, bool& mod) const {
+    if (req.parityOk && req.type == OT_MSG_WRITE_DATA &&
+        (req.id == OT_ID_TSET || req.id == OT_ID_MAX_CH_SETPOINT) &&
+        otToFloat(req.value) > chHardMax()) {
+      mod = true;
+      return otEncode(OT_MSG_WRITE_DATA, req.id, otFromFloat(chHardMax()));
+    }
+    return rawReq;
+  }
+
+  // Apply the remote MITM override to one thermostat request (values clamped to boiler ranges
+  // and to the child-safety cap OT_CH_SAFE_MAX)
   uint32_t applyOverride(const OpenThermFrame& req, uint32_t rawReq, bool& mod) const {
     uint32_t outFrame = rawReq;
     if (req.id == OT_ID_STATUS) {
@@ -502,7 +566,7 @@ struct OpenThermMitm {
       if (cmd.dhwEnable) v |= 0x0200;
       outFrame = otEncode(req.type, OT_ID_STATUS, v);
     } else if (req.id == OT_ID_TSET && req.type == OT_MSG_WRITE_DATA) {
-      float t = cmd.chEnable ? otClampF(cmd.tSet, cache.chMin, cache.chMax) : otClampF(cmd.tSet, 0.0f, cache.chMax);
+      float t = cmd.chEnable ? otClampF(cmd.tSet, chHardMin(), chHardMax()) : otClampF(cmd.tSet, 0.0f, chHardMax());
       outFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_TSET, otFromFloat(t));
     } else if (req.id == OT_ID_MAX_REL_MOD && req.type == OT_MSG_WRITE_DATA) {
       outFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_MAX_REL_MOD, otFromFloat(otClampF(cmd.maxMod, 0.0f, 100.0f)));
@@ -511,7 +575,7 @@ struct OpenThermMitm {
                           otFromFloat(otClampF(cmd.dhwSetpoint, cache.dhwMin, cache.dhwMax)));
     } else if (req.id == OT_ID_MAX_CH_SETPOINT && req.type == OT_MSG_WRITE_DATA && cmd.overrideMaxCh) {
       outFrame = otEncode(OT_MSG_WRITE_DATA, OT_ID_MAX_CH_SETPOINT,
-                          otFromFloat(otClampF(cmd.maxChSetpoint, cache.chMin, cache.chMax)));
+                          otFromFloat(otClampF(cmd.maxChSetpoint, chHardMin(), chHardMax())));
     }
     mod = (outFrame != rawReq);
     return outFrame;
@@ -523,6 +587,7 @@ struct OpenThermMitm {
     uint32_t outFrame = rawReq;
     bool mod = false;
     if (cmd.active) outFrame = applyOverride(req, rawReq, mod);
+    if (!mod) outFrame = applySafetyCap(req, rawReq, mod); // also caps what the thermostat itself asks
     updateCacheFromThermostat(mod ? otDecode(outFrame) : req, nowMs);
     recordFrame(DIR_ESP_TO_BOILER, outFrame, nowMs, mod);
     boilerRx.reset();

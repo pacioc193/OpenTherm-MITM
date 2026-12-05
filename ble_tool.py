@@ -7,7 +7,7 @@ Usage:
   python ble_tool.py                                    -> Live dual-packet BTHome v2 reader (0xFCD2)
   python ble_tool.py status                             -> Connect via GATT and read status characteristic
   python ble_tool.py pwr [reset]                        -> Read or reset XIAO nRF52840 runtime power report
-  python ble_tool.py set "mode=mitm ch=1 tset=58.5 max_mod=80 wd=15"
+  python ble_tool.py set "mode=mitm ch=1 tset=48.5 max_mod=80 wd=15"
                                                         -> Send any key=val settings via GATT
   python ble_tool.py beacon <mode> <ch> <tset> <max_mod> <wd_min>
                                                         -> Broadcast Shelly-compatible BLE Command Beacon (WinRT)

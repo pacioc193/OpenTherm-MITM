@@ -11,7 +11,7 @@
 //   [4]    seq:        1..255 rolling sequence counter (deduplicates repeated 3s beacons)
 //   [5]    mode:       0=fake, 1=mirror, 2=mitm, 0xFF=keep
 //   [6]    flags:      bit0=chOn, bit1=dhwOn, bit2=overrideDhwSet, bit3=clearOverride
-//   [7]    tSet_x2:    TSet * 2 (0.5 C steps, e.g. 100 = 50.0 C, 124 = 62.0 C)
+//   [7]    tSet_x2:    TSet * 2 (0.5 C steps, e.g. 100 = 50.0 C); capped to OT_CH_SAFE_MAX (65 C)
 //   [8]    maxMod:     0..100 %
 //   [9]    wd_min:     watchdog timeout in minutes (0 = disable MITM override)
 //   [10]   dhwSet:     DHW setpoint in C (used if flags bit2 is set)
@@ -60,7 +60,7 @@ static inline bool otApplyBleBeacon(OpenThermMitm& mitm,
 
   mitm.cmd.chEnable  = (flags & 0x01) != 0;
   mitm.cmd.dhwEnable = (flags & 0x02) != 0;
-  mitm.cmd.tSet      = tSet;
+  mitm.cmd.tSet      = otSafeFlow(tSet); // child-safety cap, see OT_CH_SAFE_MAX in opentherm_mitm.h
   mitm.cmd.maxMod    = (maxMod <= 100) ? (float)maxMod : 100.0f;
   if (flags & 0x04) {
     mitm.cmd.overrideDhwSet = true;
