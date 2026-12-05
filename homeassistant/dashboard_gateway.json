@@ -11,8 +11,7 @@
           "type": "custom:layout-card",
           "layout_type": "custom:grid-layout",
           "layout": {
-            "grid-template-columns": "repeat(auto-fit, minmax(340px, 1fr))",
-            "grid-gap": "14px",
+            "grid-template-columns": "minmax(0, 1fr)",
             "margin": "clamp(8px, 1.5vw, 16px) clamp(6px, 2vw, 24px)",
             "padding": "0"
           },
@@ -29,7 +28,7 @@
                       "entity": "binary_sensor.salotto_opentherm_termostato_fiamma",
                       "icon": "mdi:fire",
                       "icon_color": "{% if is_state('binary_sensor.salotto_opentherm_termostato_problema','on') %}red{% elif is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') and is_state('binary_sensor.salotto_opentherm_termostato_acqua_calda_acs','on') %}blue{% elif is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') %}deep-orange{% elif is_state('binary_sensor.salotto_opentherm_termostato_riscaldamento','on') %}amber{% else %}grey{% endif %}",
-                      "content": "{% if is_state('binary_sensor.salotto_opentherm_termostato_problema','on') %}Guasto E{{ states('sensor.salotto_opentherm_termostato_errore_attivo') }}{% elif is_state(entity,'on') and is_state('binary_sensor.salotto_opentherm_termostato_acqua_calda_acs','on') %}Acqua calda{% elif is_state(entity,'on') %}Fiamma {{ states('sensor.salotto_opentherm_termostato_modulazione_attuale') }}%{% elif is_state('binary_sensor.salotto_opentherm_termostato_riscaldamento','on') %}Riscaldamento in attesa{% else %}Spenta{% endif %}",
+                      "content": "{% if is_state('binary_sensor.salotto_opentherm_termostato_problema','on') %}Guasto{% elif is_state(entity,'on') %}Fiamma {{ states('sensor.salotto_opentherm_termostato_modulazione_attuale') }}%{% else %}Fiamma spenta{% endif %}",
                       "tap_action": {
                         "action": "more-info"
                       },
@@ -42,7 +41,7 @@
                       "entity": "sensor.salotto_opentherm_termostato_mandata_caldaia",
                       "icon": "mdi:thermometer-chevron-up",
                       "icon_color": "orange",
-                      "content": "{{ states(entity) | float(0) | round(1) }} → {{ states('sensor.salotto_opentherm_termostato_setpoint_mandata') | float(0) | round(0) }} °C",
+                      "content": "Mandata {{ ((states(entity)) | float(0) | round(1) | string).replace('.', ',') }} °C",
                       "tap_action": {
                         "action": "more-info"
                       },
@@ -55,7 +54,7 @@
                       "entity": "sensor.salotto_opentherm_termostato_acqua_sanitaria",
                       "icon": "mdi:shower-head",
                       "icon_color": "blue",
-                      "content": "{{ states(entity) | float(0) | round(1) }} °C",
+                      "content": "Acqua {{ ((states(entity)) | float(0) | round(0) | string).replace('.', ',') }} °C",
                       "tap_action": {
                         "action": "more-info"
                       },
@@ -68,7 +67,7 @@
                       "entity": "sensor.salotto_opentherm_termostato_temperatura_fumi",
                       "icon": "mdi:smoke",
                       "icon_color": "blue-grey",
-                      "content": "Fumi {{ states(entity) | float(0) | round(0) }} °C",
+                      "content": "Fumi {{ ((states(entity)) | float(0) | round(0) | string).replace('.', ',') }} °C",
                       "tap_action": {
                         "action": "more-info"
                       },
@@ -92,553 +91,1012 @@
                   ]
                 },
                 {
-                  "type": "custom:vertical-stack-in-card",
+                  "type": "custom:mushroom-title-card",
+                  "title": "Adesso",
+                  "card_mod": {
+                    "style": "ha-card { padding: 14px 4px 0 !important; }\n"
+                  }
+                },
+                {
+                  "type": "custom:layout-card",
+                  "layout_type": "custom:grid-layout",
+                  "layout": {
+                    "grid-template-columns": "repeat(3, minmax(0, 1fr))",
+                    "grid-gap": "10px",
+                    "margin": "0",
+                    "padding": "0",
+                    "mediaquery": {
+                      "(max-width: 700px)": {
+                        "grid-template-columns": "minmax(0, 1fr)"
+                      },
+                      "(max-width: 1600px)": {
+                        "grid-template-columns": "repeat(3, minmax(0, 1fr))"
+                      }
+                    }
+                  },
                   "cards": [
                     {
-                      "type": "custom:mushroom-template-card",
-                      "entity": "binary_sensor.salotto_opentherm_termostato_fiamma",
-                      "primary": "{% if is_state('binary_sensor.salotto_opentherm_termostato_problema','on') %}Caldaia in guasto (E{{ states('sensor.salotto_opentherm_termostato_errore_attivo') }}){% elif is_state(entity,'on') and is_state('binary_sensor.salotto_opentherm_termostato_acqua_calda_acs','on') %}Sta scaldando l'acqua{% elif is_state(entity,'on') %}Riscaldamento acceso{% elif is_state('binary_sensor.salotto_opentherm_termostato_riscaldamento','on') %}Riscaldamento richiesto, fiamma spenta{% else %}Caldaia a riposo{% endif %}",
-                      "secondary": "{% if is_state(entity,'on') %}Fiamma {{ states('sensor.salotto_opentherm_termostato_modulazione_attuale') }}% · {{ states('sensor.salotto_opentherm_termostato_potenza') | float(0) | round(1) }} kW · {% endif %}Mandata {{ states('sensor.salotto_opentherm_termostato_mandata_caldaia') | float(0) | round(1) }} °C, richiesta {{ states('sensor.salotto_opentherm_termostato_setpoint_mandata') | float(0) | round(0) }} °C",
-                      "icon": "mdi:water-boiler",
-                      "icon_color": "{% if is_state('binary_sensor.salotto_opentherm_termostato_problema','on') %}red{% elif is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') and is_state('binary_sensor.salotto_opentherm_termostato_acqua_calda_acs','on') %}blue{% elif is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') %}deep-orange{% elif is_state('binary_sensor.salotto_opentherm_termostato_riscaldamento','on') %}amber{% else %}grey{% endif %}",
-                      "tap_action": {
-                        "action": "more-info"
-                      },
+                      "type": "custom:stack-in-card",
                       "card_mod": {
-                        "style": "ha-card { background: none; border: none; box-shadow: none; }\nmushroom-state-info$ .primary { font-size: 18px !important; font-weight: 800 !important; }\n"
-                      }
-                    },
-                    {
-                      "type": "grid",
-                      "columns": 3,
-                      "square": false,
+                        "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 6px 10px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+                      },
                       "cards": [
                         {
                           "type": "custom:mushroom-template-card",
-                          "entity": "sensor.salotto_opentherm_termostato_mandata_caldaia",
-                          "primary": "{{ states(entity) | float(0) | round(1) }} °C",
-                          "secondary": "Mandata",
-                          "icon": "mdi:thermometer-chevron-up",
+                          "entity": "binary_sensor.salotto_opentherm_termostato_fiamma",
+                          "primary": "Caldaia",
+                          "secondary": "{% if is_state('binary_sensor.salotto_opentherm_termostato_problema','on') %}⚠️ Guasto, codice {{ states('sensor.salotto_opentherm_termostato_errore_attivo') }}{% elif is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') and is_state('binary_sensor.salotto_opentherm_termostato_acqua_calda_acs','on') %}🚿 Sta scaldando l'acqua{% elif is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') %}🔥 Riscaldamento acceso{% elif is_state('binary_sensor.salotto_opentherm_termostato_riscaldamento','on') %}⏳ Riscaldamento richiesto, fiamma spenta{% else %}💤 A riposo{% endif %}",
+                          "icon": "mdi:water-boiler",
+                          "icon_color": "{% if is_state('binary_sensor.salotto_opentherm_termostato_problema','on') %}red{% elif is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') and is_state('binary_sensor.salotto_opentherm_termostato_acqua_calda_acs','on') %}blue{% elif is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') %}deep-orange{% elif is_state('binary_sensor.salotto_opentherm_termostato_riscaldamento','on') %}amber{% else %}grey{% endif %}",
+                          "tap_action": {
+                            "action": "more-info"
+                          },
+                          "card_mod": {
+                            "style": "ha-card { background: none; border: none; box-shadow: none; padding: 4px 6px !important; }\nmushroom-state-info$ .primary { font-size: 17px !important; font-weight: 800 !important; }\nmushroom-state-info$ .secondary { font-size: 12px !important; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; }\n"
+                          }
+                        },
+                        {
+                          "type": "grid",
+                          "columns": 3,
+                          "square": false,
+                          "cards": [
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.salotto_opentherm_termostato_mandata_caldaia",
+                              "primary": "{{ ((states(entity)) | float(0) | round(1) | string).replace('.', ',') }} °C",
+                              "secondary": "Mandata\nrichiesta {{ ((states('sensor.salotto_opentherm_termostato_setpoint_mandata')) | float(0) | round(0) | string).replace('.', ',') }} °C",
+                              "icon": "mdi:thermometer-chevron-up",
+                              "icon_color": "orange",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            },
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.salotto_opentherm_termostato_modulazione_attuale",
+                              "primary": "{{ states(entity) | int(0) }} %",
+                              "secondary": "Fiamma\nlimite {{ states('sensor.salotto_opentherm_termostato_massima_modulazione') | int(0) }} %",
+                              "icon": "mdi:fire",
+                              "icon_color": "{{ 'deep-orange' if is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') else 'grey' }}",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            },
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.salotto_opentherm_termostato_potenza",
+                              "primary": "{{ ((states(entity)) | float(0) | round(1) | string).replace('.', ',') }} kW",
+                              "secondary": "Potenza\nstimata",
+                              "icon": "mdi:flash",
+                              "icon_color": "amber",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "custom:stack-in-card",
+                      "card_mod": {
+                        "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 6px 10px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+                      },
+                      "cards": [
+                        {
+                          "type": "custom:mushroom-template-card",
+                          "entity": "sensor.salotto_opentherm_termostato_setpoint_acs",
+                          "primary": "Acqua calda",
+                          "secondary": "{% if (states('input_number.acs_setpoint') | float(0) - states('sensor.salotto_opentherm_termostato_setpoint_acs') | float(0)) | abs < 0.5 %}✅ La caldaia è a {{ states(entity) | float(0) | round(0) | int }} °C{% else %}⏳ In invio {{ states('input_number.acs_setpoint') | float(0) | round(0) | int }} °C, caldaia a {{ states(entity) | float(0) | round(0) | int }} °C{% endif %}",
+                          "icon": "mdi:water-thermometer",
+                          "icon_color": "{{ 'blue' if (states('input_number.acs_setpoint') | float(0) - states('sensor.salotto_opentherm_termostato_setpoint_acs') | float(0)) | abs < 0.5 else 'amber' }}",
+                          "tap_action": {
+                            "action": "more-info"
+                          },
+                          "card_mod": {
+                            "style": "ha-card { background: none; border: none; box-shadow: none; padding: 4px 6px !important; }\nmushroom-state-info$ .primary { font-size: 17px !important; font-weight: 800 !important; }\nmushroom-state-info$ .secondary { font-size: 12px !important; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; }\n"
+                          }
+                        },
+                        {
+                          "type": "grid",
+                          "columns": 3,
+                          "square": false,
+                          "cards": [
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.salotto_opentherm_termostato_acqua_sanitaria",
+                              "primary": "{{ ((states(entity)) | float(0) | round(0) | string).replace('.', ',') }} °C",
+                              "secondary": "Al rubinetto\nadesso",
+                              "icon": "mdi:shower-head",
+                              "icon_color": "red",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            },
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.salotto_opentherm_termostato_setpoint_acs",
+                              "primary": "{{ ((states(entity)) | float(0) | round(0) | string).replace('.', ',') }} °C",
+                              "secondary": "Impostata\nin caldaia",
+                              "icon": "mdi:thermometer-water",
+                              "icon_color": "blue",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            },
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.acs_litri_caldi_oggi",
+                              "primary": "{{ ((states(entity)) | float(0) | round(0) | string).replace('.', ',') }} L",
+                              "secondary": "Litri caldi\noggi",
+                              "icon": "mdi:water",
+                              "icon_color": "cyan",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "custom:stack-in-card",
+                      "card_mod": {
+                        "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 6px 10px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+                      },
+                      "cards": [
+                        {
+                          "type": "custom:mushroom-template-card",
+                          "entity": "sensor.salotto_opentherm_termostato_temperatura_fumi",
+                          "primary": "Combustione",
+                          "secondary": "{% if is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') %}🔥 Fumi a {{ ((states(entity)) | float(0) | round(0) | string).replace('.', ',') }} °C, ventola {{ states('sensor.salotto_opentherm_termostato_ventilatore_reale_rpm') }} giri/min{% else %}💤 Bruciatore spento{% endif %}",
+                          "icon": "mdi:smoke",
+                          "icon_color": "{{ 'deep-orange' if is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') else 'grey' }}",
+                          "tap_action": {
+                            "action": "more-info"
+                          },
+                          "card_mod": {
+                            "style": "ha-card { background: none; border: none; box-shadow: none; padding: 4px 6px !important; }\nmushroom-state-info$ .primary { font-size: 17px !important; font-weight: 800 !important; }\nmushroom-state-info$ .secondary { font-size: 12px !important; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; }\n"
+                          }
+                        },
+                        {
+                          "type": "grid",
+                          "columns": 3,
+                          "square": false,
+                          "cards": [
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.salotto_opentherm_termostato_temperatura_fumi",
+                              "primary": "{{ ((states(entity)) | float(0) | round(0) | string).replace('.', ',') }} °C",
+                              "secondary": "Fumi\n(ID 33)",
+                              "icon": "mdi:smoke",
+                              "icon_color": "blue-grey",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            },
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.salotto_opentherm_termostato_ventilatore_reale_rpm",
+                              "primary": "{{ states(entity) | int(0) }}",
+                              "secondary": "Ventola\ngiri/min",
+                              "icon": "mdi:fan",
+                              "icon_color": "teal",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            },
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.salotto_opentherm_termostato_corrente_fiamma",
+                              "primary": "{{ ((states(entity)) | float(0) | round(0) | string).replace('.', ',') }} µA",
+                              "secondary": "Corrente\ndi fiamma",
+                              "icon": "mdi:flash-triangle-outline",
+                              "icon_color": "amber",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "custom:mushroom-title-card",
+                  "title": "Oggi e contatori",
+                  "card_mod": {
+                    "style": "ha-card { padding: 14px 4px 0 !important; }\n"
+                  }
+                },
+                {
+                  "type": "custom:layout-card",
+                  "layout_type": "custom:grid-layout",
+                  "layout": {
+                    "grid-template-columns": "repeat(3, minmax(0, 1fr))",
+                    "grid-gap": "10px",
+                    "margin": "0",
+                    "padding": "0",
+                    "mediaquery": {
+                      "(max-width: 700px)": {
+                        "grid-template-columns": "minmax(0, 1fr)"
+                      },
+                      "(max-width: 1600px)": {
+                        "grid-template-columns": "repeat(3, minmax(0, 1fr))"
+                      }
+                    }
+                  },
+                  "cards": [
+                    {
+                      "type": "custom:stack-in-card",
+                      "card_mod": {
+                        "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 6px 10px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+                      },
+                      "cards": [
+                        {
+                          "type": "custom:mushroom-template-card",
+                          "entity": "sensor.caldaia_accensioni_oggi",
+                          "primary": "Oggi",
+                          "secondary": "🔥 {{ states(entity) | int(0) }} accensioni, {% set h = states('sensor.caldaia_ore_fiamma_oggi') | float(0) %}{{ h | int }} h {{ ((h - h | int) * 60) | round(0) | int }} min di fiamma",
+                          "icon": "mdi:calendar-today",
                           "icon_color": "orange",
                           "tap_action": {
                             "action": "more-info"
                           },
                           "card_mod": {
-                            "style": "ha-card { background: none; border: none; box-shadow: none; }\nmushroom-state-info$ .primary { font-size: 20px !important; font-weight: 800 !important; }\n"
-                          },
-                          "layout": "vertical"
+                            "style": "ha-card { background: none; border: none; box-shadow: none; padding: 4px 6px !important; }\nmushroom-state-info$ .primary { font-size: 17px !important; font-weight: 800 !important; }\nmushroom-state-info$ .secondary { font-size: 12px !important; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; }\n"
+                          }
                         },
                         {
-                          "type": "custom:mushroom-template-card",
-                          "entity": "sensor.salotto_opentherm_termostato_acqua_sanitaria",
-                          "primary": "{{ states(entity) | float(0) | round(1) }} °C",
-                          "secondary": "Acqua calda",
-                          "icon": "mdi:shower-head",
-                          "icon_color": "blue",
-                          "tap_action": {
-                            "action": "more-info"
-                          },
-                          "card_mod": {
-                            "style": "ha-card { background: none; border: none; box-shadow: none; }\nmushroom-state-info$ .primary { font-size: 20px !important; font-weight: 800 !important; }\n"
-                          },
-                          "layout": "vertical"
-                        },
-                        {
-                          "type": "custom:mushroom-template-card",
-                          "entity": "sensor.salotto_opentherm_termostato_temperatura_fumi",
-                          "primary": "{{ states(entity) | float(0) | round(1) }} °C",
-                          "secondary": "Fumi",
-                          "icon": "mdi:smoke",
-                          "icon_color": "blue-grey",
-                          "tap_action": {
-                            "action": "more-info"
-                          },
-                          "card_mod": {
-                            "style": "ha-card { background: none; border: none; box-shadow: none; }\nmushroom-state-info$ .primary { font-size: 20px !important; font-weight: 800 !important; }\n"
-                          },
-                          "layout": "vertical"
+                          "type": "grid",
+                          "columns": 3,
+                          "square": false,
+                          "cards": [
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.caldaia_accensioni_oggi",
+                              "primary": "{{ states(entity) | int(0) }}",
+                              "secondary": "Accensioni\noggi",
+                              "icon": "mdi:fire-circle",
+                              "icon_color": "deep-orange",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            },
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.caldaia_ore_fiamma_oggi",
+                              "primary": "{% set h = states(entity) | float(0) %}{{ h | int }}h {{ '%02d' % (((h - h | int) * 60) | round(0) | int) }}",
+                              "secondary": "Ore di fiamma\noggi",
+                              "icon": "mdi:timer-outline",
+                              "icon_color": "orange",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            },
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.caldaia_gas_oggi",
+                              "primary": "{{ ((states(entity)) | float(0) | round(2) | string).replace('.', ',') }} m³",
+                              "secondary": "Gas\noggi",
+                              "icon": "mdi:meter-gas",
+                              "icon_color": "teal",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            }
+                          ]
                         }
                       ]
                     },
                     {
-                      "type": "grid",
-                      "columns": 2,
-                      "square": false,
+                      "type": "custom:stack-in-card",
+                      "card_mod": {
+                        "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 6px 10px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+                      },
                       "cards": [
                         {
-                          "type": "gauge",
-                          "entity": "sensor.salotto_opentherm_termostato_modulazione_attuale",
-                          "name": "Fiamma",
-                          "min": 0,
-                          "max": 100,
-                          "needle": true,
-                          "segments": [
-                            {
-                              "from": 0,
-                              "color": "#4caf50"
-                            },
-                            {
-                              "from": 40,
-                              "color": "#ff9800"
-                            },
-                            {
-                              "from": 75,
-                              "color": "#f44336"
-                            }
-                          ],
+                          "type": "custom:mushroom-template-card",
+                          "entity": "sensor.salotto_opentherm_termostato_contatore_accensioni",
+                          "primary": "Contatori della caldaia",
+                          "secondary": "Valori interni Immergas, ripartono da 0 dopo 255",
+                          "icon": "mdi:counter",
+                          "icon_color": "indigo",
+                          "tap_action": {
+                            "action": "more-info"
+                          },
                           "card_mod": {
-                            "style": "ha-card { background: none; border: none; box-shadow: none; }\n"
+                            "style": "ha-card { background: none; border: none; box-shadow: none; padding: 4px 6px !important; }\nmushroom-state-info$ .primary { font-size: 17px !important; font-weight: 800 !important; }\nmushroom-state-info$ .secondary { font-size: 12px !important; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; }\n"
                           }
                         },
                         {
-                          "type": "gauge",
-                          "entity": "sensor.salotto_opentherm_termostato_mandata_caldaia",
-                          "name": "Mandata",
-                          "min": 20,
-                          "max": 70,
-                          "needle": true,
-                          "unit": "°C",
-                          "segments": [
+                          "type": "grid",
+                          "columns": 3,
+                          "square": false,
+                          "cards": [
                             {
-                              "from": 20,
-                              "color": "#2196f3"
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.salotto_opentherm_termostato_contatore_accensioni",
+                              "primary": "{{ states(entity) | int(0) }}",
+                              "secondary": "Accensioni\n(ID 139)",
+                              "icon": "mdi:fire-circle",
+                              "icon_color": "deep-orange",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
                             },
                             {
-                              "from": 40,
-                              "color": "#4caf50"
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.salotto_opentherm_termostato_contatore_bruciatore",
+                              "primary": "{{ states(entity) | int(0) }}",
+                              "secondary": "Bruciatore\n(ID 142)",
+                              "icon": "mdi:fire",
+                              "icon_color": "orange",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
                             },
                             {
-                              "from": 55,
-                              "color": "#ff9800"
-                            },
-                            {
-                              "from": 63,
-                              "color": "#f44336"
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.salotto_opentherm_termostato_modulazione_richiesta",
+                              "primary": "{{ states(entity) | int(0) }} %",
+                              "secondary": "Fiamma chiesta\n(ID 77)",
+                              "icon": "mdi:fire-alert",
+                              "icon_color": "amber",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
                             }
-                          ],
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "custom:stack-in-card",
+                      "card_mod": {
+                        "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 6px 10px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+                      },
+                      "cards": [
+                        {
+                          "type": "custom:mushroom-template-card",
+                          "entity": "binary_sensor.salotto_opentherm_termostato_problema",
+                          "primary": "Errori",
+                          "secondary": "{% if is_state(entity,'on') %}⚠️ Caldaia in blocco, codice {{ states('sensor.salotto_opentherm_termostato_errore_attivo') }}{% else %}✅ Nessun guasto attivo{% endif %}",
+                          "icon": "mdi:alert-circle-outline",
+                          "icon_color": "{{ 'red' if is_state(entity,'on') else 'green' }}",
+                          "tap_action": {
+                            "action": "more-info"
+                          },
                           "card_mod": {
-                            "style": "ha-card { background: none; border: none; box-shadow: none; }\n"
+                            "style": "ha-card { background: none; border: none; box-shadow: none; padding: 4px 6px !important; }\nmushroom-state-info$ .primary { font-size: 17px !important; font-weight: 800 !important; }\nmushroom-state-info$ .secondary { font-size: 12px !important; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; }\n"
                           }
+                        },
+                        {
+                          "type": "grid",
+                          "columns": 3,
+                          "square": false,
+                          "cards": [
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.salotto_opentherm_termostato_errore_attivo",
+                              "primary": "{{ states(entity) | int(0) }}",
+                              "secondary": "Codice\nattivo",
+                              "icon": "mdi:alert-octagon-outline",
+                              "icon_color": "{{ 'red' if states(entity) | int(0) > 0 else 'grey' }}",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            },
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.salotto_opentherm_termostato_ultimo_errore",
+                              "primary": "{{ states(entity) | int(0) }}",
+                              "secondary": "Ultimo errore\nin memoria",
+                              "icon": "mdi:history",
+                              "icon_color": "grey",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            },
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "script.ot_mitm_reset_caldaia",
+                              "primary": "Reset",
+                              "secondary": "Sblocca\nla caldaia",
+                              "icon": "mdi:restart-alert",
+                              "icon_color": "red",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "perform-action",
+                                "perform_action": "script.ot_mitm_reset_caldaia",
+                                "confirmation": {
+                                  "text": "Mandare il reset alla caldaia? Serve solo quando è in blocco."
+                                }
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            }
+                          ]
                         }
                       ]
                     }
-                  ],
+                  ]
+                },
+                {
+                  "type": "custom:mushroom-title-card",
+                  "title": "Andamento",
                   "card_mod": {
-                    "style": "ha-card {\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  background: rgba(var(--rgb-card-background-color), 0.6) !important;\n  backdrop-filter: blur(15px);\n  box-shadow: none !important;\n}\n"
+                    "style": "ha-card { padding: 14px 4px 0 !important; }\n"
                   }
                 },
                 {
-                  "type": "custom:apexcharts-card",
-                  "graph_span": "12h",
-                  "header": {
-                    "show": true,
-                    "title": "Fiamma · 12 ore",
-                    "show_states": true,
-                    "colorize_states": true
-                  },
-                  "apex_config": {
-                    "chart": {
-                      "height": 200
-                    },
-                    "legend": {
-                      "show": false
-                    }
-                  },
-                  "yaxis": [
-                    {
-                      "id": "m",
-                      "min": 0,
-                      "max": 100,
-                      "decimals": 0
-                    }
-                  ],
-                  "series": [
-                    {
-                      "entity": "sensor.salotto_opentherm_termostato_modulazione_attuale",
-                      "name": "Modulazione",
-                      "yaxis_id": "m",
-                      "type": "area",
-                      "curve": "stepline",
-                      "color": "#ff7043",
-                      "opacity": 0.35,
-                      "stroke_width": 1.5,
-                      "unit": "%",
-                      "show": {
-                        "in_header": "raw"
-                      }
-                    }
-                  ],
-                  "card_mod": {
-                    "style": "ha-card {\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  background: rgba(var(--rgb-card-background-color), 0.6) !important;\n  backdrop-filter: blur(15px);\n  box-shadow: none !important;\n}\n"
-                  }
-                }
-              ]
-            },
-            {
-              "type": "vertical-stack",
-              "cards": [
-                {
-                  "type": "custom:apexcharts-card",
-                  "graph_span": "24h",
-                  "header": {
-                    "show": true,
-                    "title": "Temperature · 24 ore",
-                    "show_states": true,
-                    "colorize_states": true
-                  },
-                  "apex_config": {
-                    "chart": {
-                      "height": 260
-                    },
-                    "legend": {
-                      "show": false
-                    },
-                    "tooltip": {
-                      "x": {
-                        "format": "HH:mm"
+                  "type": "custom:layout-card",
+                  "layout_type": "custom:grid-layout",
+                  "layout": {
+                    "grid-template-columns": "repeat(3, minmax(0, 1fr))",
+                    "grid-gap": "10px",
+                    "margin": "0",
+                    "padding": "0",
+                    "mediaquery": {
+                      "(max-width: 700px)": {
+                        "grid-template-columns": "minmax(0, 1fr)"
+                      },
+                      "(max-width: 1600px)": {
+                        "grid-template-columns": "repeat(3, minmax(0, 1fr))"
                       }
                     }
                   },
-                  "yaxis": [
-                    {
-                      "id": "t",
-                      "min": 15,
-                      "max": 70,
-                      "decimals": 0,
-                      "apex_config": {
-                        "tickAmount": 5
-                      }
-                    }
-                  ],
-                  "series": [
-                    {
-                      "entity": "sensor.salotto_opentherm_termostato_mandata_caldaia",
-                      "name": "Mandata",
-                      "yaxis_id": "t",
-                      "color": "#ff7043",
-                      "stroke_width": 2,
-                      "group_by": {
-                        "func": "avg",
-                        "duration": "5min"
-                      }
-                    },
-                    {
-                      "entity": "sensor.salotto_opentherm_termostato_setpoint_mandata",
-                      "name": "Richiesta",
-                      "yaxis_id": "t",
-                      "color": "#ffb74d",
-                      "curve": "stepline",
-                      "stroke_width": 1,
-                      "opacity": 0.8,
-                      "transform": "return Number(x) < 15 ? null : x;"
-                    },
-                    {
-                      "entity": "sensor.salotto_opentherm_termostato_temperatura_fumi",
-                      "name": "Fumi",
-                      "yaxis_id": "t",
-                      "color": "#90a4ae",
-                      "stroke_width": 1.5,
-                      "group_by": {
-                        "func": "avg",
-                        "duration": "5min"
-                      }
-                    },
-                    {
-                      "entity": "sensor.salotto_opentherm_termostato_acqua_sanitaria",
-                      "name": "Acqua calda",
-                      "yaxis_id": "t",
-                      "color": "#42a5f5",
-                      "stroke_width": 1.5,
-                      "group_by": {
-                        "func": "avg",
-                        "duration": "5min"
-                      }
-                    }
-                  ],
-                  "card_mod": {
-                    "style": "ha-card {\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  background: rgba(var(--rgb-card-background-color), 0.6) !important;\n  backdrop-filter: blur(15px);\n  box-shadow: none !important;\n}\n"
-                  }
-                },
-                {
-                  "type": "custom:vertical-stack-in-card",
                   "cards": [
                     {
-                      "type": "custom:mushroom-template-card",
-                      "entity": "sensor.salotto_opentherm_termostato_setpoint_acs",
-                      "primary": "Acqua calda sanitaria",
-                      "secondary": "{% set want = states('input_number.acs_setpoint') | float(0) %}{% set got = states(entity) | float(0) %}{% if (want - got) | abs < 0.5 %}La caldaia è a {{ got | round(0) }} °C{% else %}In invio: {{ want | round(0) }} °C (caldaia ora {{ got | round(0) }} °C){% endif %}",
-                      "icon": "mdi:water-thermometer",
-                      "icon_color": "{% if (states('input_number.acs_setpoint') | float(0) - states(entity) | float(0)) | abs < 0.5 %}blue{% else %}amber{% endif %}",
-                      "tap_action": {
-                        "action": "more-info"
+                      "type": "custom:apexcharts-card",
+                      "chart_type": "line",
+                      "graph_span": "24h",
+                      "update_interval": "1min",
+                      "header": {
+                        "show": true,
+                        "title": "Mandata e fumi (24 ore)",
+                        "show_states": true,
+                        "colorize_states": true
                       },
+                      "apex_config": {
+                        "chart": {
+                          "height": "200px"
+                        },
+                        "legend": {
+                          "show": false
+                        },
+                        "grid": {
+                          "borderColor": "var(--divider-color)",
+                          "padding": {
+                            "left": 5,
+                            "right": 5,
+                            "top": 0,
+                            "bottom": 0
+                          }
+                        },
+                        "tooltip": {
+                          "x": {
+                            "format": "dd/MM HH:mm"
+                          }
+                        }
+                      },
+                      "yaxis": [
+                        {
+                          "id": "t",
+                          "decimals": 0,
+                          "min": 15,
+                          "max": 70,
+                          "apex_config": {
+                            "tickAmount": 5
+                          }
+                        }
+                      ],
+                      "series": [
+                        {
+                          "entity": "sensor.salotto_opentherm_termostato_mandata_caldaia",
+                          "name": "Mandata",
+                          "color": "#ff7043",
+                          "stroke_width": 2,
+                          "curve": "smooth",
+                          "yaxis_id": "t",
+                          "group_by": {
+                            "func": "avg",
+                            "duration": "5min",
+                            "fill": "last"
+                          },
+                          "show": {
+                            "in_header": "raw"
+                          }
+                        },
+                        {
+                          "entity": "sensor.salotto_opentherm_termostato_setpoint_mandata",
+                          "name": "Richiesta",
+                          "color": "#ffb74d",
+                          "stroke_width": 1,
+                          "curve": "stepline",
+                          "yaxis_id": "t",
+                          "transform": "return Number(x) < 15 ? null : x;",
+                          "show": {
+                            "in_header": "raw"
+                          }
+                        },
+                        {
+                          "entity": "sensor.salotto_opentherm_termostato_temperatura_fumi",
+                          "name": "Fumi",
+                          "color": "#90a4ae",
+                          "stroke_width": 1.5,
+                          "curve": "smooth",
+                          "yaxis_id": "t",
+                          "group_by": {
+                            "func": "avg",
+                            "duration": "5min",
+                            "fill": "last"
+                          },
+                          "show": {
+                            "in_header": "raw"
+                          }
+                        }
+                      ],
                       "card_mod": {
-                        "style": "ha-card { background: none; border: none; box-shadow: none; }\nmushroom-state-info$ .primary { font-size: 16px !important; font-weight: 800 !important; }\n"
+                        "style": "ha-card {\n  background: var(--card-background-color) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 12px !important;\n  padding: 10px;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
                       }
                     },
                     {
-                      "type": "custom:mushroom-number-card",
-                      "entity": "input_number.acs_setpoint",
-                      "name": "Temperatura desiderata",
-                      "icon": "mdi:thermometer-water",
-                      "icon_color": "blue",
-                      "display_mode": "slider",
+                      "type": "custom:apexcharts-card",
+                      "chart_type": "line",
+                      "graph_span": "24h",
+                      "update_interval": "1min",
+                      "header": {
+                        "show": true,
+                        "title": "Fiamma (24 ore)",
+                        "show_states": true,
+                        "colorize_states": true
+                      },
+                      "apex_config": {
+                        "chart": {
+                          "height": "200px"
+                        },
+                        "legend": {
+                          "show": false
+                        },
+                        "grid": {
+                          "borderColor": "var(--divider-color)",
+                          "padding": {
+                            "left": 5,
+                            "right": 5,
+                            "top": 0,
+                            "bottom": 0
+                          }
+                        },
+                        "tooltip": {
+                          "x": {
+                            "format": "dd/MM HH:mm"
+                          }
+                        }
+                      },
+                      "yaxis": [
+                        {
+                          "id": "m",
+                          "decimals": 0,
+                          "min": 0,
+                          "max": 100,
+                          "apex_config": {
+                            "tickAmount": 4
+                          }
+                        }
+                      ],
+                      "series": [
+                        {
+                          "entity": "sensor.salotto_opentherm_termostato_modulazione_attuale",
+                          "name": "Fiamma",
+                          "type": "area",
+                          "opacity": 0.35,
+                          "color": "#ff7043",
+                          "stroke_width": 1,
+                          "curve": "stepline",
+                          "yaxis_id": "m",
+                          "unit": "%",
+                          "group_by": {
+                            "func": "max",
+                            "duration": "2min",
+                            "fill": "zero"
+                          },
+                          "show": {
+                            "in_header": "raw"
+                          }
+                        }
+                      ],
                       "card_mod": {
-                        "style": "ha-card { background: none; border: none; box-shadow: none; }\n"
+                        "style": "ha-card {\n  background: var(--card-background-color) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 12px !important;\n  padding: 10px;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
                       }
                     },
                     {
-                      "type": "grid",
-                      "columns": 2,
-                      "square": false,
+                      "type": "custom:apexcharts-card",
+                      "chart_type": "line",
+                      "graph_span": "24h",
+                      "update_interval": "1min",
+                      "header": {
+                        "show": true,
+                        "title": "Acqua calda (24 ore)",
+                        "show_states": true,
+                        "colorize_states": true
+                      },
+                      "apex_config": {
+                        "chart": {
+                          "height": "200px"
+                        },
+                        "legend": {
+                          "show": false
+                        },
+                        "grid": {
+                          "borderColor": "var(--divider-color)",
+                          "padding": {
+                            "left": 5,
+                            "right": 5,
+                            "top": 0,
+                            "bottom": 0
+                          }
+                        },
+                        "tooltip": {
+                          "x": {
+                            "format": "dd/MM HH:mm"
+                          }
+                        }
+                      },
+                      "yaxis": [
+                        {
+                          "id": "t",
+                          "decimals": 0,
+                          "min": 10,
+                          "max": 60,
+                          "apex_config": {
+                            "tickAmount": 5
+                          }
+                        }
+                      ],
+                      "series": [
+                        {
+                          "entity": "sensor.salotto_opentherm_termostato_acqua_sanitaria",
+                          "name": "Al rubinetto",
+                          "color": "#e53935",
+                          "stroke_width": 2,
+                          "curve": "smooth",
+                          "yaxis_id": "t",
+                          "group_by": {
+                            "func": "max",
+                            "duration": "2min",
+                            "fill": "last"
+                          },
+                          "show": {
+                            "in_header": "raw"
+                          }
+                        },
+                        {
+                          "entity": "sensor.salotto_opentherm_termostato_setpoint_acs",
+                          "name": "Impostata",
+                          "color": "#1e88e5",
+                          "stroke_width": 1,
+                          "curve": "stepline",
+                          "yaxis_id": "t",
+                          "transform": "return Number(x) < 15 ? null : x;",
+                          "show": {
+                            "in_header": "raw"
+                          }
+                        }
+                      ],
+                      "card_mod": {
+                        "style": "ha-card {\n  background: var(--card-background-color) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 12px !important;\n  padding: 10px;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "custom:mushroom-title-card",
+                  "title": "Impostazioni e comandi",
+                  "card_mod": {
+                    "style": "ha-card { padding: 14px 4px 0 !important; }\n"
+                  }
+                },
+                {
+                  "type": "custom:layout-card",
+                  "layout_type": "custom:grid-layout",
+                  "layout": {
+                    "grid-template-columns": "repeat(2, minmax(0, 1fr))",
+                    "grid-gap": "10px",
+                    "margin": "0",
+                    "padding": "0",
+                    "mediaquery": {
+                      "(max-width: 700px)": {
+                        "grid-template-columns": "minmax(0, 1fr)"
+                      },
+                      "(max-width: 1600px)": {
+                        "grid-template-columns": "repeat(2, minmax(0, 1fr))"
+                      }
+                    }
+                  },
+                  "cards": [
+                    {
+                      "type": "custom:stack-in-card",
+                      "card_mod": {
+                        "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 6px 10px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+                      },
                       "cards": [
                         {
                           "type": "custom:mushroom-template-card",
-                          "entity": "sensor.salotto_opentherm_termostato_acqua_sanitaria",
-                          "primary": "{{ states(entity) | float(0) | round(1) }} °C",
-                          "secondary": "Ora al rubinetto",
-                          "icon": "mdi:shower-head",
-                          "icon_color": "blue",
+                          "entity": "binary_sensor.salotto_opentherm_termostato_mitm",
+                          "primary": "Gateway e impostazioni",
+                          "secondary": "{{ '🟢 Comanda la caldaia' if is_state(entity,'on') else '⚪ Lascia passare il termostato' }}",
+                          "icon": "mdi:bluetooth-connect",
+                          "icon_color": "{{ 'green' if is_state(entity,'on') else 'grey' }}",
                           "tap_action": {
                             "action": "more-info"
                           },
                           "card_mod": {
-                            "style": "ha-card { background: none; border: none; box-shadow: none; }\nmushroom-state-info$ .primary { font-size: 20px !important; font-weight: 800 !important; }\n"
-                          },
-                          "layout": "vertical"
+                            "style": "ha-card { background: none; border: none; box-shadow: none; padding: 4px 6px !important; }\nmushroom-state-info$ .primary { font-size: 17px !important; font-weight: 800 !important; }\nmushroom-state-info$ .secondary { font-size: 12px !important; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; }\n"
+                          }
                         },
                         {
+                          "type": "grid",
+                          "columns": 3,
+                          "square": false,
+                          "cards": [
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.salotto_opentherm_termostato_tensione_xiao",
+                              "primary": "{{ ((states(entity)) | float(0) | round(2) | string).replace('.', ',') }} V",
+                              "secondary": "Tensione\ngateway",
+                              "icon": "mdi:sine-wave",
+                              "icon_color": "purple",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            },
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.salotto_opentherm_termostato_batteria",
+                              "primary": "{{ states(entity) | int(0) }} %",
+                              "secondary": "Batteria\ngateway",
+                              "icon": "mdi:battery",
+                              "icon_color": "green",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            },
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "sensor.mandata_modo",
+                              "primary": "{{ states(entity) | capitalize }}",
+                              "secondary": "Modo\nmandata",
+                              "icon": "mdi:chart-bell-curve-cumulative",
+                              "icon_color": "orange",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "custom:mushroom-number-card",
+                          "entity": "input_number.acs_setpoint",
+                          "name": "Acqua calda desiderata",
+                          "icon": "mdi:thermometer-water",
+                          "icon_color": "blue",
+                          "display_mode": "slider",
+                          "card_mod": {
+                            "style": "ha-card { background: none; border: none; box-shadow: none; padding: 4px 6px !important; }\n"
+                          }
+                        },
+                        {
+                          "type": "markdown",
+                          "content": "<details><summary>Comandi utili</summary>\n\n| Comando | Cosa fa |\n|---|---|\n| `probe=33` | legge un ID dalla caldaia (33 = fumi) |\n| `probe=11:5` | legge un ID con indice |\n| `write=57:70` | prova a scrivere un setpoint (ID 1, 14, 56, 57) |\n| `dbg=1` | diagnostica del gateway |\n| `pwr=1` | consumi del gateway |\n\nMandata, limite fiamma e acqua calda li riapplica lo Shelly a ogni invio. Il Bluetooth si collega solo per il comando.\n</details>",
+                          "card_mod": {
+                            "style": "ha-card { background: none; border: none; box-shadow: none; }\nha-card { font-size: 12.5px; opacity: 0.85; padding: 0 8px !important; }\n"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "custom:stack-in-card",
+                      "card_mod": {
+                        "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 6px 10px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+                      },
+                      "cards": [
+                        {
                           "type": "custom:mushroom-template-card",
-                          "entity": "sensor.acs_litri_caldi_oggi",
-                          "primary": "{{ states(entity) | float(0) | round(0) }} L",
-                          "secondary": "Litri caldi oggi",
-                          "icon": "mdi:water",
+                          "entity": "input_text.ot_mitm_risposta",
+                          "primary": "Comando diretto",
+                          "secondary": "📡 Via Bluetooth di Home Assistant, senza Shelly",
+                          "icon": "mdi:console-line",
                           "icon_color": "cyan",
                           "tap_action": {
                             "action": "more-info"
                           },
                           "card_mod": {
-                            "style": "ha-card { background: none; border: none; box-shadow: none; }\nmushroom-state-info$ .primary { font-size: 20px !important; font-weight: 800 !important; }\n"
-                          },
-                          "layout": "vertical"
-                        }
-                      ]
-                    }
-                  ],
-                  "card_mod": {
-                    "style": "ha-card {\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  background: rgba(var(--rgb-card-background-color), 0.6) !important;\n  backdrop-filter: blur(15px);\n  box-shadow: none !important;\n}\n"
-                  }
-                }
-              ]
-            },
-            {
-              "type": "vertical-stack",
-              "cards": [
-                {
-                  "type": "custom:vertical-stack-in-card",
-                  "cards": [
-                    {
-                      "type": "custom:mushroom-title-card",
-                      "title": "Oggi"
-                    },
-                    {
-                      "type": "grid",
-                      "columns": 3,
-                      "square": false,
-                      "cards": [
-                        {
-                          "type": "custom:mushroom-template-card",
-                          "entity": "sensor.caldaia_accensioni_oggi",
-                          "primary": "{{ states(entity) | int(0) }}",
-                          "secondary": "Accensioni",
-                          "icon": "mdi:fire-circle",
-                          "icon_color": "deep-orange",
-                          "tap_action": {
-                            "action": "more-info"
-                          },
-                          "card_mod": {
-                            "style": "ha-card { background: none; border: none; box-shadow: none; }\nmushroom-state-info$ .primary { font-size: 20px !important; font-weight: 800 !important; }\n"
-                          },
-                          "layout": "vertical"
+                            "style": "ha-card { background: none; border: none; box-shadow: none; padding: 4px 6px !important; }\nmushroom-state-info$ .primary { font-size: 17px !important; font-weight: 800 !important; }\nmushroom-state-info$ .secondary { font-size: 12px !important; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; }\n"
+                          }
                         },
                         {
-                          "type": "custom:mushroom-template-card",
-                          "entity": "sensor.caldaia_ore_fiamma_oggi",
-                          "primary": "{% set h = states(entity) | float(0) %}{{ h | int }}h {{ '%02d' % ((h - h | int) * 60) | round(0) | int }}m",
-                          "secondary": "Ore di fiamma",
-                          "icon": "mdi:timer-outline",
-                          "icon_color": "orange",
-                          "tap_action": {
-                            "action": "more-info"
-                          },
-                          "card_mod": {
-                            "style": "ha-card { background: none; border: none; box-shadow: none; }\nmushroom-state-info$ .primary { font-size: 20px !important; font-weight: 800 !important; }\n"
-                          },
-                          "layout": "vertical"
-                        },
-                        {
-                          "type": "custom:mushroom-template-card",
-                          "entity": "sensor.caldaia_gas_oggi",
-                          "primary": "{{ states(entity) | float(0) | round(2) }} m³",
-                          "secondary": "Gas",
-                          "icon": "mdi:meter-gas",
-                          "icon_color": "teal",
-                          "tap_action": {
-                            "action": "more-info"
-                          },
-                          "card_mod": {
-                            "style": "ha-card { background: none; border: none; box-shadow: none; }\nmushroom-state-info$ .primary { font-size: 20px !important; font-weight: 800 !important; }\n"
-                          },
-                          "layout": "vertical"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "entities",
-                      "card_mod": {
-                        "style": "ha-card { background: none; border: none; box-shadow: none; }\n"
-                      },
-                      "entities": [
-                        {
-                          "entity": "sensor.salotto_opentherm_termostato_contatore_accensioni",
-                          "name": "Contatore accensioni caldaia (0-255)"
-                        },
-                        {
-                          "entity": "sensor.salotto_opentherm_termostato_contatore_bruciatore",
-                          "name": "Contatore bruciatore (0-255)"
-                        },
-                        {
-                          "entity": "sensor.salotto_opentherm_termostato_ventilatore_reale_rpm",
-                          "name": "Ventola (giri/min)"
-                        },
-                        {
-                          "entity": "sensor.salotto_opentherm_termostato_corrente_fiamma",
-                          "name": "Corrente di fiamma (valore in µA)"
-                        },
-                        {
-                          "entity": "sensor.salotto_opentherm_termostato_modulazione_richiesta",
-                          "name": "Modulazione richiesta (ID 77)"
-                        },
-                        {
-                          "entity": "sensor.salotto_opentherm_termostato_errore_attivo",
-                          "name": "Codice errore attivo"
-                        },
-                        {
-                          "entity": "sensor.salotto_opentherm_termostato_ultimo_errore",
-                          "name": "Ultimo errore in memoria"
-                        }
-                      ]
-                    }
-                  ],
-                  "card_mod": {
-                    "style": "ha-card {\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  background: rgba(var(--rgb-card-background-color), 0.6) !important;\n  backdrop-filter: blur(15px);\n  box-shadow: none !important;\n}\n"
-                  }
-                },
-                {
-                  "type": "custom:vertical-stack-in-card",
-                  "cards": [
-                    {
-                      "type": "custom:mushroom-template-card",
-                      "entity": "binary_sensor.salotto_opentherm_termostato_mitm",
-                      "primary": "Gateway OpenTherm",
-                      "secondary": "{{ 'Comanda la caldaia' if is_state(entity,'on') else 'Lascia passare il termostato' }} · {{ states('sensor.salotto_opentherm_termostato_tensione_xiao') | float(0) | round(2) }} V · batteria {{ states('sensor.salotto_opentherm_termostato_batteria') }}%",
-                      "icon": "mdi:bluetooth-connect",
-                      "icon_color": "{{ 'green' if is_state(entity,'on') else 'grey' }}",
-                      "tap_action": {
-                        "action": "more-info"
-                      },
-                      "card_mod": {
-                        "style": "ha-card { background: none; border: none; box-shadow: none; }\nmushroom-state-info$ .primary { font-size: 16px !important; font-weight: 800 !important; }\n"
-                      }
-                    },
-                    {
-                      "type": "entities",
-                      "card_mod": {
-                        "style": "ha-card { background: none; border: none; box-shadow: none; }\n"
-                      },
-                      "entities": [
-                        {
-                          "entity": "input_text.ot_mitm_comando",
-                          "name": "Comando"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "grid",
-                      "columns": 3,
-                      "square": false,
-                      "cards": [
-                        {
-                          "type": "custom:mushroom-template-card",
-                          "entity": "input_text.ot_mitm_risposta",
-                          "primary": "Invia",
-                          "secondary": "il comando",
-                          "icon": "mdi:send",
-                          "icon_color": "green",
-                          "tap_action": {
-                            "action": "perform-action",
-                            "perform_action": "script.ot_mitm_invia"
-                          },
-                          "card_mod": {
-                            "style": "ha-card { background: none; border: none; box-shadow: none; }\nha-card { cursor: pointer; }\n"
-                          },
-                          "layout": "vertical"
-                        },
-                        {
-                          "type": "custom:mushroom-template-card",
-                          "entity": "input_text.ot_mitm_risposta",
-                          "primary": "Diagnostica",
-                          "secondary": "stato gateway",
-                          "icon": "mdi:stethoscope",
-                          "icon_color": "blue",
-                          "tap_action": {
-                            "action": "perform-action",
-                            "perform_action": "script.ot_mitm_stato"
-                          },
-                          "card_mod": {
-                            "style": "ha-card { background: none; border: none; box-shadow: none; }\nha-card { cursor: pointer; }\n"
-                          },
-                          "layout": "vertical"
-                        },
-                        {
-                          "type": "custom:mushroom-template-card",
-                          "entity": "input_text.ot_mitm_risposta",
-                          "primary": "Reset",
-                          "secondary": "blocco caldaia",
-                          "icon": "mdi:restart-alert",
-                          "icon_color": "red",
-                          "tap_action": {
-                            "action": "perform-action",
-                            "perform_action": "script.ot_mitm_reset_caldaia",
-                            "confirmation": {
-                              "text": "Mandare il reset alla caldaia? Serve solo quando è in blocco."
+                          "type": "grid",
+                          "columns": 3,
+                          "square": false,
+                          "cards": [
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "script.ot_mitm_invia",
+                              "primary": "Invia",
+                              "secondary": "il comando\nscritto sotto",
+                              "icon": "mdi:send",
+                              "icon_color": "green",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "perform-action",
+                                "perform_action": "script.ot_mitm_invia"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            },
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "script.ot_mitm_stato",
+                              "primary": "Diagnostica",
+                              "secondary": "stato del\ngateway",
+                              "icon": "mdi:stethoscope",
+                              "icon_color": "blue",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "perform-action",
+                                "perform_action": "script.ot_mitm_stato"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
+                            },
+                            {
+                              "type": "custom:mushroom-template-card",
+                              "entity": "input_text.ot_mitm_risposta",
+                              "primary": "Risposta",
+                              "secondary": "{{ (states(entity).split(' ')[0]) if states(entity) not in ['unknown',''] else 'nessuna' }}\nultimo invio",
+                              "icon": "mdi:message-reply-text",
+                              "icon_color": "grey",
+                              "layout": "vertical",
+                              "multiline_secondary": true,
+                              "tap_action": {
+                                "action": "more-info"
+                              },
+                              "card_mod": {
+                                "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                              }
                             }
-                          },
+                          ]
+                        },
+                        {
+                          "type": "entities",
                           "card_mod": {
-                            "style": "ha-card { background: none; border: none; box-shadow: none; }\nha-card { cursor: pointer; }\n"
+                            "style": "ha-card { background: none; border: none; box-shadow: none; }\n"
                           },
-                          "layout": "vertical"
+                          "entities": [
+                            {
+                              "entity": "input_text.ot_mitm_comando",
+                              "name": "Comando (es. probe=33)"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "markdown",
+                          "content": "{% set r = states('input_text.ot_mitm_risposta') %}{% if r in ['unknown', 'unavailable', ''] %}*Nessun comando inviato.*{% else %}**{{ r.split(' -> ')[0] }}**\n\n{% for p in (r.split(' -> ', 1)[1] if ' -> ' in r else r).split(' | ') %}`{{ p }}`\n\n{% endfor %}{% endif %}",
+                          "card_mod": {
+                            "style": "ha-card { background: none; border: none; box-shadow: none; }\nha-card { font-size: 12.5px; padding: 0 8px !important; }\n"
+                          }
                         }
                       ]
-                    },
-                    {
-                      "type": "markdown",
-                      "card_mod": {
-                        "style": "ha-card { background: none; border: none; box-shadow: none; }\n"
-                      },
-                      "content": "{% set r = states('input_text.ot_mitm_risposta') %}{% if r in ['unknown', ''] %}*Nessun comando inviato.*{% else %}**Risposta** · {{ r.split(' -> ')[0] }}\n\n{% for p in (r.split(' -> ', 1)[1] if ' -> ' in r else r).split(' | ') %}`{{ p }}`\n{% endfor %}{% endif %}"
-                    },
-                    {
-                      "type": "markdown",
-                      "card_mod": {
-                        "style": "ha-card { background: none; border: none; box-shadow: none; }\nha-card { opacity: 0.8; font-size: 13px; }\n"
-                      },
-                      "content": "<details><summary>Comandi utili</summary>\n\n| Comando | Cosa fa |\n|---|---|\n| `probe=33` | legge un ID dalla caldaia (33 = fumi) |\n| `probe=11:5` | legge un ID con indice (TSP n. 5) |\n| `write=57:70` | prova a scrivere un setpoint (solo ID 1, 14, 56, 57) |\n| `dbg=1` | diagnostica del gateway |\n| `pwr=1` | consumi del gateway |\n| `scan=128:140` | scansione di un intervallo di ID |\n\nMandata, limite fiamma e acqua calda li riapplica lo Shelly a ogni invio: un comando diretto su questi dura solo fino al beacon successivo. Il collegamento Bluetooth si apre solo per il comando.\n</details>"
                     }
-                  ],
-                  "card_mod": {
-                    "style": "ha-card {\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  background: rgba(var(--rgb-card-background-color), 0.6) !important;\n  backdrop-filter: blur(15px);\n  box-shadow: none !important;\n}\n"
-                  }
+                  ]
                 }
               ]
             }
