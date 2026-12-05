@@ -1,0 +1,3689 @@
+{
+  "views": [
+    {
+      "title": "Stato",
+      "type": "panel",
+      "icon": "mdi:information",
+      "cards": [
+        {
+          "type": "custom:layout-card",
+          "layout_type": "custom:grid-layout",
+          "layout": {
+            "grid-template-columns": "minmax(0, 1fr)",
+            "margin": "clamp(8px, 1.5vw, 16px) clamp(6px, 2vw, 24px)",
+            "padding": "0",
+            "mediaquery": {
+              "(max-width: 700px)": {}
+            }
+          },
+          "cards": [
+            {
+              "type": "vertical-stack",
+              "cards": [
+                {
+                  "type": "entities",
+                  "card_mod": {
+                    "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 4px 4px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+                  },
+                  "entities": [
+                    {
+                      "type": "custom:multiple-entity-row",
+                      "entity": "sensor.caldaia_stato",
+                      "name": "Caldaia",
+                      "show_state": false,
+                      "entities": [
+                        {
+                          "entity": "sensor.salotto_opentherm_termostato_modulazione_attuale",
+                          "name": "🔥 Fiamma",
+                          "format": "precision0"
+                        },
+                        {
+                          "entity": "sensor.salotto_opentherm_termostato_mandata_caldaia",
+                          "name": "🌡️ Mandata",
+                          "format": "precision1"
+                        },
+                        {
+                          "entity": "sensor.salotto_opentherm_termostato_setpoint_mandata",
+                          "name": "🎯 Richiesta",
+                          "format": "precision0"
+                        }
+                      ],
+                      "secondary_info": {
+                        "entity": "sensor.caldaia_stato",
+                        "name": false
+                      },
+                      "card_mod": {
+                        "style": ".entity { background: rgba(var(--rgb-primary-text-color), 0.06); border-radius: 10px; box-sizing: border-box; width: 92px; min-width: 92px; max-width: 92px; height: 48px; padding: 4px 3px !important; margin-left: 6px !important; text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; }\n.entity span { font-size: 11px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }\n.entity div { font-size: 13px; font-weight: 600; white-space: nowrap; }\n.entities-row { flex-wrap: nowrap; align-items: center; }\n.info { min-width: 0; } .info .secondary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n@media (max-width: 600px) { .entity { width: 70px; min-width: 70px; max-width: 70px; margin-left: 4px !important; } .entity span { font-size: 10px; } .entity div { font-size: 12px; } }\n:host { --state-icon-color: {{ 'var(--deep-orange-color, #ff5722)' if is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') else 'var(--disabled-text-color, #9e9e9e)' }}; --paper-item-icon-color: {{ 'var(--deep-orange-color, #ff5722)' if is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') else 'var(--disabled-text-color, #9e9e9e)' }}; } state-badge { color: {{ 'var(--deep-orange-color, #ff5722)' if is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') else 'var(--disabled-text-color, #9e9e9e)' }} !important; --state-icon-color: {{ 'var(--deep-orange-color, #ff5722)' if is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') else 'var(--disabled-text-color, #9e9e9e)' }}; }\n"
+                      }
+                    },
+                    {
+                      "type": "custom:multiple-entity-row",
+                      "entity": "sensor.casa_stato",
+                      "name": "Casa",
+                      "show_state": false,
+                      "entities": [
+                        {
+                          "entity": "sensor.temperatura_esterna_bme",
+                          "name": "🌡️ Esterno",
+                          "format": "precision1"
+                        },
+                        {
+                          "entity": "sensor.clima_potenza",
+                          "name": "❄️ Clima",
+                          "format": "precision0"
+                        },
+                        {
+                          "entity": "sensor.deumidificatore_power",
+                          "name": "💨 Deumid.",
+                          "format": "precision0",
+                          "tap_action": {
+                            "action": "toggle",
+                            "entity": "switch.deumidificatore"
+                          }
+                        }
+                      ],
+                      "secondary_info": {
+                        "entity": "sensor.casa_stato",
+                        "name": false
+                      },
+                      "card_mod": {
+                        "style": ".entity { background: rgba(var(--rgb-primary-text-color), 0.06); border-radius: 10px; box-sizing: border-box; width: 92px; min-width: 92px; max-width: 92px; height: 48px; padding: 4px 3px !important; margin-left: 6px !important; text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; }\n.entity span { font-size: 11px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }\n.entity div { font-size: 13px; font-weight: 600; white-space: nowrap; }\n.entities-row { flex-wrap: nowrap; align-items: center; }\n.info { min-width: 0; } .info .secondary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n@media (max-width: 600px) { .entity { width: 70px; min-width: 70px; max-width: 70px; margin-left: 4px !important; } .entity span { font-size: 10px; } .entity div { font-size: 12px; } }\n:host { --state-icon-color: var(--teal-color, #009688); --paper-item-icon-color: var(--teal-color, #009688); } state-badge { color: var(--teal-color, #009688) !important; --state-icon-color: var(--teal-color, #009688); }\n"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "custom:mushroom-title-card",
+                  "title": "Stanze",
+                  "card_mod": {
+                    "style": "ha-card { padding: 14px 4px 0 !important; }\n"
+                  }
+                },
+                {
+                  "type": "custom:layout-card",
+                  "layout_type": "custom:grid-layout",
+                  "layout": {
+                    "grid-template-columns": "repeat(2, minmax(0, 1fr))",
+                    "grid-gap": "10px",
+                    "margin": "0",
+                    "padding": "0",
+                    "mediaquery": {
+                      "(max-width: 700px)": {
+                        "grid-template-columns": "minmax(0, 1fr)"
+                      },
+                      "(max-width: 1600px)": {
+                        "grid-template-columns": "repeat(2, minmax(0, 1fr))"
+                      }
+                    }
+                  },
+                  "cards": [
+                    {
+                      "type": "custom:stack-in-card",
+                      "card_mod": {
+                        "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 4px 4px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+                      },
+                      "cards": [
+                        {
+                          "type": "entities",
+                          "card_mod": {
+                            "style": "ha-card { background: none !important; border: none !important; box-shadow: none !important; }\n"
+                          },
+                          "entities": [
+                            {
+                              "type": "custom:multiple-entity-row",
+                              "entity": "sensor.pid_salotto",
+                              "name": "Salotto",
+                              "show_state": false,
+                              "entities": [
+                                {
+                                  "entity": "sensor.xiaomi_salotto_temperatura",
+                                  "name": "🌡️ Adesso",
+                                  "format": "precision1"
+                                },
+                                {
+                                  "entity": "sensor.pid_salotto",
+                                  "name": "🎯 Obiettivo",
+                                  "format": "precision1",
+                                  "unit": "°C",
+                                  "attribute": "target_temp"
+                                },
+                                {
+                                  "entity": "sensor.pid_salotto",
+                                  "name": "🔧 Valvola",
+                                  "format": "precision0",
+                                  "unit": "%",
+                                  "attribute": "real_valve_pos"
+                                }
+                              ],
+                              "secondary_info": {
+                                "entity": "sensor.salotto_stato",
+                                "name": false
+                              },
+                              "card_mod": {
+                                "style": ".entity { background: rgba(var(--rgb-primary-text-color), 0.06); border-radius: 10px; box-sizing: border-box; width: 80px; min-width: 80px; max-width: 80px; height: 48px; padding: 4px 3px !important; margin-left: 6px !important; text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; }\n.entity span { font-size: 11px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }\n.entity div { font-size: 13px; font-weight: 600; white-space: nowrap; }\n.entities-row { flex-wrap: nowrap; align-items: center; }\n.info { min-width: 0; } .info .secondary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n@media (max-width: 600px) { .entity { width: 70px; min-width: 70px; max-width: 70px; margin-left: 4px !important; } .entity span { font-size: 10px; } .entity div { font-size: 12px; } }\n:host { --state-icon-color: {% set v = state_attr('sensor.pid_salotto','real_valve_pos') | int(0) %}{% if state_attr('sensor.pid_salotto','comfort') or v >= 10 %}var(--deep-orange-color, #ff5722){% elif state_attr('sensor.pid_salotto','banda_morta') %}var(--light-blue-color, #03a9f4){% else %}var(--disabled-text-color, #9e9e9e){% endif %}; --paper-item-icon-color: {% set v = state_attr('sensor.pid_salotto','real_valve_pos') | int(0) %}{% if state_attr('sensor.pid_salotto','comfort') or v >= 10 %}var(--deep-orange-color, #ff5722){% elif state_attr('sensor.pid_salotto','banda_morta') %}var(--light-blue-color, #03a9f4){% else %}var(--disabled-text-color, #9e9e9e){% endif %}; } state-badge { color: {% set v = state_attr('sensor.pid_salotto','real_valve_pos') | int(0) %}{% if state_attr('sensor.pid_salotto','comfort') or v >= 10 %}var(--deep-orange-color, #ff5722){% elif state_attr('sensor.pid_salotto','banda_morta') %}var(--light-blue-color, #03a9f4){% else %}var(--disabled-text-color, #9e9e9e){% endif %} !important; --state-icon-color: {% set v = state_attr('sensor.pid_salotto','real_valve_pos') | int(0) %}{% if state_attr('sensor.pid_salotto','comfort') or v >= 10 %}var(--deep-orange-color, #ff5722){% elif state_attr('sensor.pid_salotto','banda_morta') %}var(--light-blue-color, #03a9f4){% else %}var(--disabled-text-color, #9e9e9e){% endif %}; }\n"
+                              },
+                              "icon": "mdi:sofa-outline",
+                              "tap_action": {
+                                "action": "navigate",
+                                "navigation_path": "/dashboard-temperature/salotto"
+                              }
+                            },
+                            {
+                              "type": "custom:multiple-entity-row",
+                              "entity": "sensor.salotto_stato",
+                              "name": "Regolazione",
+                              "show_state": false,
+                              "entities": [
+                                {
+                                  "entity": "sensor.xiaomi_salotto_umidita",
+                                  "name": "💧 Umidità",
+                                  "format": "precision0"
+                                },
+                                {
+                                  "entity": "sensor.salotto_batteria",
+                                  "name": "🔋 TRV",
+                                  "format": "precision0"
+                                },
+                                {
+                                  "entity": "sensor.xiaomi_salotto_batteria",
+                                  "name": "🔋 Sensore",
+                                  "format": "precision0"
+                                }
+                              ],
+                              "secondary_info": {
+                                "attribute": "dettaglio",
+                                "name": false
+                              },
+                              "card_mod": {
+                                "style": ".entity { background: rgba(var(--rgb-primary-text-color), 0.06); border-radius: 10px; box-sizing: border-box; width: 80px; min-width: 80px; max-width: 80px; height: 48px; padding: 4px 3px !important; margin-left: 6px !important; text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; }\n.entity span { font-size: 11px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }\n.entity div { font-size: 13px; font-weight: 600; white-space: nowrap; }\n.entities-row { flex-wrap: nowrap; align-items: center; }\n.info { min-width: 0; } .info .secondary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n@media (max-width: 600px) { .entity { width: 70px; min-width: 70px; max-width: 70px; margin-left: 4px !important; } .entity span { font-size: 10px; } .entity div { font-size: 12px; } }\n:host { --state-icon-color: var(--purple-color, #9c27b0); --paper-item-icon-color: var(--purple-color, #9c27b0); } state-badge { color: var(--purple-color, #9c27b0) !important; --state-icon-color: var(--purple-color, #9c27b0); }\n"
+                              },
+                              "icon": "mdi:tune-vertical"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "custom:apexcharts-card",
+                          "graph_span": "24h",
+                          "header": {
+                            "show": false
+                          },
+                          "apex_config": {
+                            "chart": {
+                              "height": 90
+                            },
+                            "legend": {
+                              "show": false
+                            },
+                            "grid": {
+                              "show": false
+                            },
+                            "tooltip": {
+                              "x": {
+                                "format": "HH:mm"
+                              }
+                            }
+                          },
+                          "yaxis": [
+                            {
+                              "decimals": 1,
+                              "apex_config": {
+                                "tickAmount": 2
+                              }
+                            }
+                          ],
+                          "series": [
+                            {
+                              "entity": "sensor.pid_salotto",
+                              "attribute": "temp_media",
+                              "name": "Stanza",
+                              "color": "#43a047",
+                              "stroke_width": 2,
+                              "curve": "smooth",
+                              "group_by": {
+                                "func": "avg",
+                                "duration": "10min",
+                                "fill": "last"
+                              },
+                              "show": {
+                                "in_header": "raw"
+                              }
+                            },
+                            {
+                              "entity": "sensor.pid_salotto",
+                              "attribute": "target_temp",
+                              "name": "Obiettivo",
+                              "color": "#ff5252",
+                              "stroke_width": 1,
+                              "stroke_dash": [
+                                4,
+                                4
+                              ],
+                              "curve": "stepline",
+                              "group_by": {
+                                "func": "last",
+                                "duration": "10min",
+                                "fill": "last"
+                              },
+                              "show": {
+                                "in_header": "raw"
+                              }
+                            }
+                          ],
+                          "update_interval": "1min",
+                          "card_mod": {
+                            "style": "ha-card { background: none !important; border: none !important; box-shadow: none !important; }\nha-card { padding: 0 6px 4px !important; }\n"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "custom:stack-in-card",
+                      "card_mod": {
+                        "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 4px 4px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+                      },
+                      "cards": [
+                        {
+                          "type": "entities",
+                          "card_mod": {
+                            "style": "ha-card { background: none !important; border: none !important; box-shadow: none !important; }\n"
+                          },
+                          "entities": [
+                            {
+                              "type": "custom:multiple-entity-row",
+                              "entity": "sensor.pid_cameretta",
+                              "name": "Cameretta",
+                              "show_state": false,
+                              "entities": [
+                                {
+                                  "entity": "sensor.xiaomi_cameretta_temperatura",
+                                  "name": "🌡️ Adesso",
+                                  "format": "precision1"
+                                },
+                                {
+                                  "entity": "sensor.pid_cameretta",
+                                  "name": "🎯 Obiettivo",
+                                  "format": "precision1",
+                                  "unit": "°C",
+                                  "attribute": "target_temp"
+                                },
+                                {
+                                  "entity": "sensor.pid_cameretta",
+                                  "name": "🔧 Valvola",
+                                  "format": "precision0",
+                                  "unit": "%",
+                                  "attribute": "real_valve_pos"
+                                }
+                              ],
+                              "secondary_info": {
+                                "entity": "sensor.cameretta_stato",
+                                "name": false
+                              },
+                              "card_mod": {
+                                "style": ".entity { background: rgba(var(--rgb-primary-text-color), 0.06); border-radius: 10px; box-sizing: border-box; width: 80px; min-width: 80px; max-width: 80px; height: 48px; padding: 4px 3px !important; margin-left: 6px !important; text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; }\n.entity span { font-size: 11px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }\n.entity div { font-size: 13px; font-weight: 600; white-space: nowrap; }\n.entities-row { flex-wrap: nowrap; align-items: center; }\n.info { min-width: 0; } .info .secondary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n@media (max-width: 600px) { .entity { width: 70px; min-width: 70px; max-width: 70px; margin-left: 4px !important; } .entity span { font-size: 10px; } .entity div { font-size: 12px; } }\n:host { --state-icon-color: {% set v = state_attr('sensor.pid_cameretta','real_valve_pos') | int(0) %}{% if state_attr('sensor.pid_cameretta','comfort') or v >= 10 %}var(--deep-orange-color, #ff5722){% elif state_attr('sensor.pid_cameretta','banda_morta') %}var(--light-blue-color, #03a9f4){% else %}var(--disabled-text-color, #9e9e9e){% endif %}; --paper-item-icon-color: {% set v = state_attr('sensor.pid_cameretta','real_valve_pos') | int(0) %}{% if state_attr('sensor.pid_cameretta','comfort') or v >= 10 %}var(--deep-orange-color, #ff5722){% elif state_attr('sensor.pid_cameretta','banda_morta') %}var(--light-blue-color, #03a9f4){% else %}var(--disabled-text-color, #9e9e9e){% endif %}; } state-badge { color: {% set v = state_attr('sensor.pid_cameretta','real_valve_pos') | int(0) %}{% if state_attr('sensor.pid_cameretta','comfort') or v >= 10 %}var(--deep-orange-color, #ff5722){% elif state_attr('sensor.pid_cameretta','banda_morta') %}var(--light-blue-color, #03a9f4){% else %}var(--disabled-text-color, #9e9e9e){% endif %} !important; --state-icon-color: {% set v = state_attr('sensor.pid_cameretta','real_valve_pos') | int(0) %}{% if state_attr('sensor.pid_cameretta','comfort') or v >= 10 %}var(--deep-orange-color, #ff5722){% elif state_attr('sensor.pid_cameretta','banda_morta') %}var(--light-blue-color, #03a9f4){% else %}var(--disabled-text-color, #9e9e9e){% endif %}; }\n"
+                              },
+                              "icon": "mdi:teddy-bear",
+                              "tap_action": {
+                                "action": "navigate",
+                                "navigation_path": "/dashboard-temperature/cameretta"
+                              }
+                            },
+                            {
+                              "type": "custom:multiple-entity-row",
+                              "entity": "sensor.cameretta_stato",
+                              "name": "Regolazione",
+                              "show_state": false,
+                              "entities": [
+                                {
+                                  "entity": "sensor.xiaomi_cameretta_umidita",
+                                  "name": "💧 Umidità",
+                                  "format": "precision0"
+                                },
+                                {
+                                  "entity": "sensor.cameretta_batteria",
+                                  "name": "🔋 TRV",
+                                  "format": "precision0"
+                                },
+                                {
+                                  "entity": "sensor.xiaomi_cameretta_batteria",
+                                  "name": "🔋 Sensore",
+                                  "format": "precision0"
+                                }
+                              ],
+                              "secondary_info": {
+                                "attribute": "dettaglio",
+                                "name": false
+                              },
+                              "card_mod": {
+                                "style": ".entity { background: rgba(var(--rgb-primary-text-color), 0.06); border-radius: 10px; box-sizing: border-box; width: 80px; min-width: 80px; max-width: 80px; height: 48px; padding: 4px 3px !important; margin-left: 6px !important; text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; }\n.entity span { font-size: 11px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }\n.entity div { font-size: 13px; font-weight: 600; white-space: nowrap; }\n.entities-row { flex-wrap: nowrap; align-items: center; }\n.info { min-width: 0; } .info .secondary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n@media (max-width: 600px) { .entity { width: 70px; min-width: 70px; max-width: 70px; margin-left: 4px !important; } .entity span { font-size: 10px; } .entity div { font-size: 12px; } }\n:host { --state-icon-color: var(--purple-color, #9c27b0); --paper-item-icon-color: var(--purple-color, #9c27b0); } state-badge { color: var(--purple-color, #9c27b0) !important; --state-icon-color: var(--purple-color, #9c27b0); }\n"
+                              },
+                              "icon": "mdi:tune-vertical"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "custom:apexcharts-card",
+                          "graph_span": "24h",
+                          "header": {
+                            "show": false
+                          },
+                          "apex_config": {
+                            "chart": {
+                              "height": 90
+                            },
+                            "legend": {
+                              "show": false
+                            },
+                            "grid": {
+                              "show": false
+                            },
+                            "tooltip": {
+                              "x": {
+                                "format": "HH:mm"
+                              }
+                            }
+                          },
+                          "yaxis": [
+                            {
+                              "decimals": 1,
+                              "apex_config": {
+                                "tickAmount": 2
+                              }
+                            }
+                          ],
+                          "series": [
+                            {
+                              "entity": "sensor.pid_cameretta",
+                              "attribute": "temp_media",
+                              "name": "Stanza",
+                              "color": "#1e88e5",
+                              "stroke_width": 2,
+                              "curve": "smooth",
+                              "group_by": {
+                                "func": "avg",
+                                "duration": "10min",
+                                "fill": "last"
+                              },
+                              "show": {
+                                "in_header": "raw"
+                              }
+                            },
+                            {
+                              "entity": "sensor.pid_cameretta",
+                              "attribute": "target_temp",
+                              "name": "Obiettivo",
+                              "color": "#ff5252",
+                              "stroke_width": 1,
+                              "stroke_dash": [
+                                4,
+                                4
+                              ],
+                              "curve": "stepline",
+                              "group_by": {
+                                "func": "last",
+                                "duration": "10min",
+                                "fill": "last"
+                              },
+                              "show": {
+                                "in_header": "raw"
+                              }
+                            }
+                          ],
+                          "update_interval": "1min",
+                          "card_mod": {
+                            "style": "ha-card { background: none !important; border: none !important; box-shadow: none !important; }\nha-card { padding: 0 6px 4px !important; }\n"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "custom:stack-in-card",
+                      "card_mod": {
+                        "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 4px 4px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+                      },
+                      "cards": [
+                        {
+                          "type": "entities",
+                          "card_mod": {
+                            "style": "ha-card { background: none !important; border: none !important; box-shadow: none !important; }\n"
+                          },
+                          "entities": [
+                            {
+                              "type": "custom:multiple-entity-row",
+                              "entity": "sensor.pid_camera_da_letto",
+                              "name": "Camera da letto",
+                              "show_state": false,
+                              "entities": [
+                                {
+                                  "entity": "sensor.xiaomi_camera_da_letto_temperatura",
+                                  "name": "🌡️ Adesso",
+                                  "format": "precision1"
+                                },
+                                {
+                                  "entity": "sensor.pid_camera_da_letto",
+                                  "name": "🎯 Obiettivo",
+                                  "format": "precision1",
+                                  "unit": "°C",
+                                  "attribute": "target_temp"
+                                },
+                                {
+                                  "entity": "sensor.pid_camera_da_letto",
+                                  "name": "🔧 Valvola",
+                                  "format": "precision0",
+                                  "unit": "%",
+                                  "attribute": "real_valve_pos"
+                                }
+                              ],
+                              "secondary_info": {
+                                "entity": "sensor.camera_da_letto_stato",
+                                "name": false
+                              },
+                              "card_mod": {
+                                "style": ".entity { background: rgba(var(--rgb-primary-text-color), 0.06); border-radius: 10px; box-sizing: border-box; width: 80px; min-width: 80px; max-width: 80px; height: 48px; padding: 4px 3px !important; margin-left: 6px !important; text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; }\n.entity span { font-size: 11px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }\n.entity div { font-size: 13px; font-weight: 600; white-space: nowrap; }\n.entities-row { flex-wrap: nowrap; align-items: center; }\n.info { min-width: 0; } .info .secondary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n@media (max-width: 600px) { .entity { width: 70px; min-width: 70px; max-width: 70px; margin-left: 4px !important; } .entity span { font-size: 10px; } .entity div { font-size: 12px; } }\n:host { --state-icon-color: {% set v = state_attr('sensor.pid_camera_da_letto','real_valve_pos') | int(0) %}{% if state_attr('sensor.pid_camera_da_letto','comfort') or v >= 10 %}var(--deep-orange-color, #ff5722){% elif state_attr('sensor.pid_camera_da_letto','banda_morta') %}var(--light-blue-color, #03a9f4){% else %}var(--disabled-text-color, #9e9e9e){% endif %}; --paper-item-icon-color: {% set v = state_attr('sensor.pid_camera_da_letto','real_valve_pos') | int(0) %}{% if state_attr('sensor.pid_camera_da_letto','comfort') or v >= 10 %}var(--deep-orange-color, #ff5722){% elif state_attr('sensor.pid_camera_da_letto','banda_morta') %}var(--light-blue-color, #03a9f4){% else %}var(--disabled-text-color, #9e9e9e){% endif %}; } state-badge { color: {% set v = state_attr('sensor.pid_camera_da_letto','real_valve_pos') | int(0) %}{% if state_attr('sensor.pid_camera_da_letto','comfort') or v >= 10 %}var(--deep-orange-color, #ff5722){% elif state_attr('sensor.pid_camera_da_letto','banda_morta') %}var(--light-blue-color, #03a9f4){% else %}var(--disabled-text-color, #9e9e9e){% endif %} !important; --state-icon-color: {% set v = state_attr('sensor.pid_camera_da_letto','real_valve_pos') | int(0) %}{% if state_attr('sensor.pid_camera_da_letto','comfort') or v >= 10 %}var(--deep-orange-color, #ff5722){% elif state_attr('sensor.pid_camera_da_letto','banda_morta') %}var(--light-blue-color, #03a9f4){% else %}var(--disabled-text-color, #9e9e9e){% endif %}; }\n"
+                              },
+                              "icon": "mdi:bed-outline",
+                              "tap_action": {
+                                "action": "navigate",
+                                "navigation_path": "/dashboard-temperature/camera-da-letto"
+                              }
+                            },
+                            {
+                              "type": "custom:multiple-entity-row",
+                              "entity": "sensor.camera_da_letto_stato",
+                              "name": "Regolazione",
+                              "show_state": false,
+                              "entities": [
+                                {
+                                  "entity": "sensor.xiaomi_camera_da_letto_umidita",
+                                  "name": "💧 Umidità",
+                                  "format": "precision0"
+                                },
+                                {
+                                  "entity": "sensor.camera_da_letto_batteria",
+                                  "name": "🔋 TRV",
+                                  "format": "precision0"
+                                },
+                                {
+                                  "entity": "sensor.xiaomi_camera_da_letto_batteria",
+                                  "name": "🔋 Sensore",
+                                  "format": "precision0"
+                                }
+                              ],
+                              "secondary_info": {
+                                "attribute": "dettaglio",
+                                "name": false
+                              },
+                              "card_mod": {
+                                "style": ".entity { background: rgba(var(--rgb-primary-text-color), 0.06); border-radius: 10px; box-sizing: border-box; width: 80px; min-width: 80px; max-width: 80px; height: 48px; padding: 4px 3px !important; margin-left: 6px !important; text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; }\n.entity span { font-size: 11px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }\n.entity div { font-size: 13px; font-weight: 600; white-space: nowrap; }\n.entities-row { flex-wrap: nowrap; align-items: center; }\n.info { min-width: 0; } .info .secondary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n@media (max-width: 600px) { .entity { width: 70px; min-width: 70px; max-width: 70px; margin-left: 4px !important; } .entity span { font-size: 10px; } .entity div { font-size: 12px; } }\n:host { --state-icon-color: var(--purple-color, #9c27b0); --paper-item-icon-color: var(--purple-color, #9c27b0); } state-badge { color: var(--purple-color, #9c27b0) !important; --state-icon-color: var(--purple-color, #9c27b0); }\n"
+                              },
+                              "icon": "mdi:tune-vertical"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "custom:apexcharts-card",
+                          "graph_span": "24h",
+                          "header": {
+                            "show": false
+                          },
+                          "apex_config": {
+                            "chart": {
+                              "height": 90
+                            },
+                            "legend": {
+                              "show": false
+                            },
+                            "grid": {
+                              "show": false
+                            },
+                            "tooltip": {
+                              "x": {
+                                "format": "HH:mm"
+                              }
+                            }
+                          },
+                          "yaxis": [
+                            {
+                              "decimals": 1,
+                              "apex_config": {
+                                "tickAmount": 2
+                              }
+                            }
+                          ],
+                          "series": [
+                            {
+                              "entity": "sensor.pid_camera_da_letto",
+                              "attribute": "temp_media",
+                              "name": "Stanza",
+                              "color": "#e53935",
+                              "stroke_width": 2,
+                              "curve": "smooth",
+                              "group_by": {
+                                "func": "avg",
+                                "duration": "10min",
+                                "fill": "last"
+                              },
+                              "show": {
+                                "in_header": "raw"
+                              }
+                            },
+                            {
+                              "entity": "sensor.pid_camera_da_letto",
+                              "attribute": "target_temp",
+                              "name": "Obiettivo",
+                              "color": "#ff5252",
+                              "stroke_width": 1,
+                              "stroke_dash": [
+                                4,
+                                4
+                              ],
+                              "curve": "stepline",
+                              "group_by": {
+                                "func": "last",
+                                "duration": "10min",
+                                "fill": "last"
+                              },
+                              "show": {
+                                "in_header": "raw"
+                              }
+                            }
+                          ],
+                          "update_interval": "1min",
+                          "card_mod": {
+                            "style": "ha-card { background: none !important; border: none !important; box-shadow: none !important; }\nha-card { padding: 0 6px 4px !important; }\n"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "custom:stack-in-card",
+                      "card_mod": {
+                        "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 4px 4px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+                      },
+                      "cards": [
+                        {
+                          "type": "entities",
+                          "card_mod": {
+                            "style": "ha-card { background: none !important; border: none !important; box-shadow: none !important; }\n"
+                          },
+                          "entities": [
+                            {
+                              "type": "custom:multiple-entity-row",
+                              "entity": "sensor.bagno_stato",
+                              "name": "Bagno",
+                              "show_state": false,
+                              "entities": [
+                                {
+                                  "entity": "sensor.xiaomi_bagno_temperatura",
+                                  "name": "🌡️ Adesso",
+                                  "format": "precision1"
+                                },
+                                {
+                                  "entity": "sensor.xiaomi_bagno_umidita",
+                                  "name": "💧 Umidità",
+                                  "format": "precision0"
+                                },
+                                {
+                                  "entity": "sensor.presa_bagno_power",
+                                  "name": "🔌 Stufetta",
+                                  "format": "precision0"
+                                }
+                              ],
+                              "secondary_info": {
+                                "entity": "sensor.bagno_stato",
+                                "name": false
+                              },
+                              "card_mod": {
+                                "style": ".entity { background: rgba(var(--rgb-primary-text-color), 0.06); border-radius: 10px; box-sizing: border-box; width: 80px; min-width: 80px; max-width: 80px; height: 48px; padding: 4px 3px !important; margin-left: 6px !important; text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; }\n.entity span { font-size: 11px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }\n.entity div { font-size: 13px; font-weight: 600; white-space: nowrap; }\n.entities-row { flex-wrap: nowrap; align-items: center; }\n.info { min-width: 0; } .info .secondary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n@media (max-width: 600px) { .entity { width: 70px; min-width: 70px; max-width: 70px; margin-left: 4px !important; } .entity span { font-size: 10px; } .entity div { font-size: 12px; } }\n:host { --state-icon-color: {{ 'var(--deep-orange-color, #ff5722)' if states('sensor.presa_bagno_power') | float(0) > 100 else 'var(--cyan-color, #00bcd4)' }}; --paper-item-icon-color: {{ 'var(--deep-orange-color, #ff5722)' if states('sensor.presa_bagno_power') | float(0) > 100 else 'var(--cyan-color, #00bcd4)' }}; } state-badge { color: {{ 'var(--deep-orange-color, #ff5722)' if states('sensor.presa_bagno_power') | float(0) > 100 else 'var(--cyan-color, #00bcd4)' }} !important; --state-icon-color: {{ 'var(--deep-orange-color, #ff5722)' if states('sensor.presa_bagno_power') | float(0) > 100 else 'var(--cyan-color, #00bcd4)' }}; }\n"
+                              },
+                              "icon": "mdi:bathtub-outline"
+                            },
+                            {
+                              "type": "custom:multiple-entity-row",
+                              "entity": "sensor.bagno_stato",
+                              "name": "Riscaldamento",
+                              "show_state": false,
+                              "entities": [
+                                {
+                                  "entity": "sensor.salotto_opentherm_termostato_modulazione_attuale",
+                                  "name": "🔥 Fiamma",
+                                  "format": "precision0"
+                                },
+                                {
+                                  "entity": "sensor.salotto_opentherm_termostato_mandata_caldaia",
+                                  "name": "🌡️ Mandata",
+                                  "format": "precision0"
+                                },
+                                {
+                                  "entity": "sensor.xiaomi_bagno_batteria",
+                                  "name": "🔋 Sensore",
+                                  "format": "precision0"
+                                }
+                              ],
+                              "secondary_info": {
+                                "attribute": "dettaglio",
+                                "name": false
+                              },
+                              "card_mod": {
+                                "style": ".entity { background: rgba(var(--rgb-primary-text-color), 0.06); border-radius: 10px; box-sizing: border-box; width: 80px; min-width: 80px; max-width: 80px; height: 48px; padding: 4px 3px !important; margin-left: 6px !important; text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; }\n.entity span { font-size: 11px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }\n.entity div { font-size: 13px; font-weight: 600; white-space: nowrap; }\n.entities-row { flex-wrap: nowrap; align-items: center; }\n.info { min-width: 0; } .info .secondary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n@media (max-width: 600px) { .entity { width: 70px; min-width: 70px; max-width: 70px; margin-left: 4px !important; } .entity span { font-size: 10px; } .entity div { font-size: 12px; } }\n:host { --state-icon-color: {{ 'var(--deep-orange-color, #ff5722)' if is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') else 'var(--disabled-text-color, #9e9e9e)' }}; --paper-item-icon-color: {{ 'var(--deep-orange-color, #ff5722)' if is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') else 'var(--disabled-text-color, #9e9e9e)' }}; } state-badge { color: {{ 'var(--deep-orange-color, #ff5722)' if is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') else 'var(--disabled-text-color, #9e9e9e)' }} !important; --state-icon-color: {{ 'var(--deep-orange-color, #ff5722)' if is_state('binary_sensor.salotto_opentherm_termostato_fiamma','on') else 'var(--disabled-text-color, #9e9e9e)' }}; }\n"
+                              },
+                              "icon": "mdi:radiator"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "custom:apexcharts-card",
+                          "graph_span": "24h",
+                          "header": {
+                            "show": false
+                          },
+                          "apex_config": {
+                            "chart": {
+                              "height": 90
+                            },
+                            "legend": {
+                              "show": false
+                            },
+                            "grid": {
+                              "show": false
+                            },
+                            "tooltip": {
+                              "x": {
+                                "format": "HH:mm"
+                              }
+                            }
+                          },
+                          "yaxis": [
+                            {
+                              "decimals": 1,
+                              "apex_config": {
+                                "tickAmount": 2
+                              }
+                            }
+                          ],
+                          "series": [
+                            {
+                              "entity": "sensor.xiaomi_bagno_umidita",
+                              "name": "Umidità",
+                              "type": "area",
+                              "opacity": 0.25,
+                              "color": "#00bcd4",
+                              "stroke_width": 2,
+                              "curve": "smooth",
+                              "unit": "%",
+                              "group_by": {
+                                "func": "avg",
+                                "duration": "10min",
+                                "fill": "last"
+                              },
+                              "show": {
+                                "in_header": "raw"
+                              }
+                            }
+                          ],
+                          "update_interval": "1min",
+                          "card_mod": {
+                            "style": "ha-card { background: none !important; border: none !important; box-shadow: none !important; }\nha-card { padding: 0 6px 4px !important; }\n"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "panel",
+      "title": "Salotto",
+      "path": "salotto",
+      "icon": "mdi:sofa",
+      "sections": [],
+      "header": {
+        "layout": "start",
+        "badges_position": "bottom",
+        "badges_wrap": "wrap"
+      },
+      "cards": [
+        {
+          "type": "custom:layout-card",
+          "layout_type": "custom:grid-layout",
+          "layout": {
+            "grid-template-columns": "repeat(2, minmax(0, 1fr))",
+            "grid-gap": "10px",
+            "margin": "clamp(8px, 1.5vw, 16px) auto",
+            "padding": "0",
+            "mediaquery": {
+              "(max-width: 700px)": {
+                "grid-template-columns": "minmax(0, 1fr)"
+              },
+              "(max-width: 1600px)": {
+                "grid-template-columns": "repeat(2, minmax(0, 1fr))"
+              }
+            },
+            "max-width": "min(1400px, calc(100% - min(48px, 4vw)))"
+          },
+          "cards": [
+            {
+              "type": "custom:mushroom-chips-card",
+              "card_mod": {
+                "style": "ha-card {\n  position: absolute;\n  top: 5px;\n  right: 5px;\n  z-index: 4;\n  background: none;\n  border: none;\n  box-shadow: none;\n  --chip-background: rgba(var(--rgb-primary-text-color), 0.1);\n}\n"
+              },
+              "chips": [
+                {
+                  "type": "template",
+                  "icon": "mdi:arrow-expand-all",
+                  "content": "",
+                  "tap_action": {
+                    "action": "fire-dom-event",
+                    "browser_mod": {
+                      "service": "browser_mod.popup",
+                      "data": {
+                        "title": "Salotto - Dettaglio Plotly",
+                        "size": "wide",
+                        "content": {
+                          "type": "custom:plotly-graph",
+                          "title": "Salotto",
+                          "refresh_interval": "auto",
+                          "hours_to_show": 4,
+                          "time_offset": "10m",
+                          "layout": {
+                            "height": 400,
+                            "plot_bgcolor": "rgba(0,0,0,0)",
+                            "paper_bgcolor": "rgba(0,0,0,0)",
+                            "margin": {
+                              "t": 80,
+                              "b": 50,
+                              "l": 50,
+                              "r": 60
+                            },
+                            "showlegend": true,
+                            "legend": {
+                              "orientation": "h",
+                              "x": 0.5,
+                              "xanchor": "center",
+                              "y": 1.1,
+                              "font": {
+                                "color": "var(--primary-text-color)"
+                              }
+                            },
+                            "yaxis": {
+                              "title": "",
+                              "ticksuffix": "°",
+                              "dtick": 0.5,
+                              "side": "right",
+                              "fixedrange": true,
+                              "gridcolor": "rgba(127, 127, 127, 0.15)",
+                              "zeroline": false,
+                              "position": 0.95,
+                              "titlefont": {
+                                "color": "var(--primary-text-color)"
+                              },
+                              "tickfont": {
+                                "color": "var(--primary-text-color)"
+                              }
+                            },
+                            "yaxis2": {
+                              "title": "",
+                              "ticksuffix": "%",
+                              "fixedrange": true,
+                              "range": [
+                                0,
+                                110
+                              ],
+                              "side": "left",
+                              "overlaying": "y",
+                              "showgrid": false,
+                              "titlefont": {
+                                "color": "var(--primary-text-color)"
+                              },
+                              "tickfont": {
+                                "color": "var(--primary-text-color)"
+                              }
+                            },
+                            "yaxis3": {
+                              "title": "",
+                              "visible": true,
+                              "side": "right",
+                              "overlaying": "y",
+                              "fixedrange": true,
+                              "showgrid": false,
+                              "ticksuffix": "",
+                              "position": 1,
+                              "dtick": 500,
+                              "tickfont": {
+                                "color": "var(--secondary-text-color)"
+                              }
+                            },
+                            "yaxis9": {
+                              "visible": false,
+                              "overlaying": "y",
+                              "range": [
+                                0,
+                                1
+                              ]
+                            }
+                          },
+                          "entities": [
+                            {
+                              "entity": "sensor.pid_salotto",
+                              "attribute": "steps",
+                              "name": "Attività (Delta 1m)",
+                              "yaxis": "y3",
+                              "opacity": 1,
+                              "connectgaps": true,
+                              "marker": {
+                                "color": "var(--secondary-text-color)"
+                              },
+                              "line": {
+                                "width": 3,
+                                "color": "var(--secondary-text-color)"
+                              },
+                              "filters": null,
+                              "showlegend": true
+                            },
+                            {
+                              "entity": "number.salotto_valve_position",
+                              "name": "Valvola %",
+                              "yaxis": "y2",
+                              "fill": "tozeroy",
+                              "fillcolor": "rgba(255, 167, 38, 0.1)",
+                              "line": {
+                                "color": "rgba(255, 167, 38, 0.2)",
+                                "width": 0,
+                                "shape": "hv"
+                              },
+                              "connectgaps": true,
+                              "showlegend": false
+                            },
+                            {
+                              "entity": "sensor.pid_salotto",
+                              "attribute": "pid_s",
+                              "name": "PID S",
+                              "yaxis": "y2",
+                              "line": {
+                                "color": "var(--primary-text-color)",
+                                "width": 1,
+                                "shape": "hv"
+                              },
+                              "hovertemplate": "<b>Somma</b>: %{y:.1f}",
+                              "connectgaps": true,
+                              "filters": [
+                                {
+                                  "map_y": "y < 0 ? 0 : y"
+                                }
+                              ]
+                            },
+                            {
+                              "entity": "sensor.pid_salotto",
+                              "attribute": "pid_p",
+                              "name": "PID P",
+                              "yaxis": "y2",
+                              "line": {
+                                "color": "#a5d6a7",
+                                "width": 1,
+                                "dash": "dot",
+                                "shape": "spline"
+                              },
+                              "hovertemplate": "<b>P</b>: %{y:.1f}",
+                              "connectgaps": true,
+                              "filters": [
+                                {
+                                  "map_y": "y < 0 ? 0 : y"
+                                }
+                              ]
+                            },
+                            {
+                              "entity": "sensor.pid_salotto",
+                              "attribute": "pid_i",
+                              "name": "PID I",
+                              "yaxis": "y2",
+                              "line": {
+                                "color": "#ef9a9a",
+                                "width": 1,
+                                "dash": "dash",
+                                "shape": "spline"
+                              },
+                              "hovertemplate": "<b>I</b>: %{y:.1f}",
+                              "connectgaps": true,
+                              "filters": [
+                                {
+                                  "map_y": "y < 0 ? 0 : y"
+                                }
+                              ]
+                            },
+                            {
+                              "entity": "sensor.pid_salotto",
+                              "attribute": "target_temp",
+                              "name": "Target",
+                              "yaxis": "y",
+                              "line": {
+                                "color": "#ff0000",
+                                "width": 2,
+                                "dash": "dash",
+                                "shape": "hv"
+                              },
+                              "connectgaps": true
+                            },
+                            {
+                              "entity": "climate.salotto",
+                              "attribute": "current_temperature",
+                              "name": "Temp Valvola",
+                              "yaxis": "y",
+                              "line": {
+                                "color": "gray",
+                                "width": 2,
+                                "shape": "spline"
+                              },
+                              "connectgaps": true,
+                              "filters": [
+                                {
+                                  "sliding_window_moving_average": {
+                                    "window_size": 10,
+                                    "extended": true
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "entity": "sensor.xiaomi_salotto_temperatura",
+                              "name": "Ambiente",
+                              "yaxis": "y",
+                              "line": {
+                                "color": "#29b6f6",
+                                "width": 3,
+                                "shape": "spline"
+                              },
+                              "connectgaps": true,
+                              "filters": [
+                                {
+                                  "sliding_window_moving_average": {
+                                    "window_size": 10,
+                                    "extended": true
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              ],
+              "alignment": "end",
+              "view_layout": {
+                "grid-column": "1 / -1"
+              }
+            },
+            {
+              "type": "custom:stack-in-card",
+              "card_mod": {
+                "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 6px 10px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+              },
+              "cards": [
+                {
+                  "type": "custom:mushroom-template-card",
+                  "primary": "Salotto",
+                  "secondary": "{% set v = state_attr(entity, 'real_valve_pos') | int(0) %}{% if state_attr(entity, 'finestra_aperta') %}🪟 Finestra aperta: valvola chiusa{% elif state_attr(entity, 'comfort') %}🚀 Comfort: valvola aperta fino all'obiettivo{% elif state_attr(entity, 'banda_morta') %}❄️ Vicino all'obiettivo, valvola {{ v }} %{% elif v >= 10 %}🔥 Scalda, valvola {{ v }} %{% else %}💤 Valvola chiusa{% endif %}",
+                  "icon": "mdi:sofa-outline",
+                  "icon_color": "{% if state_attr(entity, 'comfort') or (state_attr(entity, 'real_valve_pos') | int(0)) >= 10 %}deep-orange{% elif state_attr(entity, 'banda_morta') %}light-blue{% else %}grey{% endif %}",
+                  "card_mod": {
+                    "style": "ha-card { background: none; border: none; box-shadow: none; padding: 4px 6px !important; }\nmushroom-state-info$ .primary { font-size: 17px !important; font-weight: 800 !important; }\nmushroom-state-info$ .secondary { font-size: 12px !important; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; }\n"
+                  },
+                  "entity": "sensor.pid_salotto",
+                  "tap_action": {
+                    "action": "more-info"
+                  }
+                },
+                {
+                  "type": "grid",
+                  "columns": 3,
+                  "square": false,
+                  "cards": [
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ states(entity) | float(0) | round(1) }} °C",
+                      "secondary": "Adesso\nmedia {{ state_attr('sensor.pid_salotto', 'temp_media') }}°",
+                      "icon": "mdi:thermometer",
+                      "icon_color": "orange",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.xiaomi_salotto_temperatura",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    },
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ state_attr(entity, 'target_temp') }} °C",
+                      "secondary": "Obiettivo\n{{ 'giorno' if (state_attr(entity, 'target_temp') or 0) >= 19.5 else 'notte' }}",
+                      "icon": "mdi:bullseye-arrow",
+                      "icon_color": "red",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.pid_salotto",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    },
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ state_attr(entity, 'real_valve_pos') }} %",
+                      "secondary": "Valvola\ncalc. {{ state_attr(entity, 'calculate_valve_pos') }} %",
+                      "icon": "mdi:valve",
+                      "icon_color": "{{ 'deep-orange' if (state_attr(entity, 'real_valve_pos') | int(0)) >= 10 else 'grey' }}",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.pid_salotto",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "grid",
+                  "columns": 3,
+                  "square": false,
+                  "cards": [
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ (state_attr(entity, 'errore') | float(0) | round(2) | string).replace('.', ',') }}°",
+                      "secondary": "Errore\nP {{ state_attr(entity, 'pid_p') | float(0) | round(0) | int }} · I {{ (state_attr(entity, 'pid_i') | float(0) | round(1) | string).replace('.', ',') }}",
+                      "icon": "mdi:sigma",
+                      "icon_color": "purple",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.pid_salotto",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    },
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ states(entity) | float(0) | round(0) | int }} %",
+                      "secondary": "Umidità\nstanza",
+                      "icon": "mdi:water-percent",
+                      "icon_color": "blue",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.xiaomi_salotto_umidita",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    },
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ states(entity) | int(0) }} %",
+                      "secondary": "Batteria TRV\nsensore {{ states('sensor.xiaomi_salotto_batteria') | int(0) }} %",
+                      "icon": "mdi:battery-high",
+                      "icon_color": "{{ 'red' if states(entity) | int(0) < 20 or states('sensor.xiaomi_salotto_batteria') | int(0) < 20 else 'green' }}",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.salotto_batteria",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "view_layout": {
+                "grid-column": "1 / -1"
+              }
+            },
+            {
+              "type": "custom:plotly-graph",
+              "view_layout": {
+                "grid-column": "1 / -1"
+              },
+              "card_mod": {
+                "style": "ha-card {\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  box-sizing: border-box;\n}\n"
+              },
+              "title": "Programma settimanale",
+              "refresh_interval": 300,
+              "hours_to_show": 1,
+              "raw_plotly_config": true,
+              "config": {
+                "displayModeBar": false,
+                "responsive": true
+              },
+              "layout": {
+                "height": "$fn () => (window.innerWidth < 700 ? 250 : 320)",
+                "plot_bgcolor": "rgba(0,0,0,0)",
+                "paper_bgcolor": "rgba(0,0,0,0)",
+                "margin": {
+                  "t": 26,
+                  "b": 52,
+                  "l": 40,
+                  "r": 8
+                },
+                "showlegend": false,
+                "xaxis": {
+                  "type": "category",
+                  "fixedrange": true,
+                  "side": "top",
+                  "tickvals": "$fn () => (window.innerWidth < 700 ? ['00', '03', '06', '09', '12', '15', '18', '21'] : undefined)",
+                  "tickfont": {
+                    "color": "var(--secondary-text-color)",
+                    "size": 10
+                  },
+                  "showgrid": false,
+                  "zeroline": false
+                },
+                "yaxis": {
+                  "type": "category",
+                  "fixedrange": true,
+                  "autorange": "reversed",
+                  "showgrid": false,
+                  "zeroline": false,
+                  "tickfont": {
+                    "color": "var(--primary-text-color)",
+                    "size": 12
+                  }
+                },
+                "annotations": [
+                  {
+                    "xref": "paper",
+                    "yref": "paper",
+                    "x": 0.5,
+                    "y": -0.06,
+                    "yanchor": "top",
+                    "showarrow": false,
+                    "font": {
+                      "size": 11,
+                      "color": "var(--secondary-text-color)"
+                    },
+                    "text": "<span style='color:#3a3a3a'>■</span> spento   <span style='color:#1565c0'>■</span> ≤17°   <span style='color:#42a5f5'>■</span> 18°   <span style='color:#ffb74d'>■</span> 19°   <span style='color:#ff7043'>■</span> 20°   <span style='color:#e53935'>■</span> ≥21°   □ adesso"
+                  }
+                ]
+              },
+              "entities": [
+                {
+                  "entity": "sensor.programma_salotto_lunedi",
+                  "type": "heatmap",
+                  "x": [
+                    "00",
+                    "01",
+                    "02",
+                    "03",
+                    "04",
+                    "05",
+                    "06",
+                    "07",
+                    "08",
+                    "09",
+                    "10",
+                    "11",
+                    "12",
+                    "13",
+                    "14",
+                    "15",
+                    "16",
+                    "17",
+                    "18",
+                    "19",
+                    "20",
+                    "21",
+                    "22",
+                    "23"
+                  ],
+                  "y": [
+                    "Lun",
+                    "Mar",
+                    "Mer",
+                    "Gio",
+                    "Ven",
+                    "Sab",
+                    "Dom"
+                  ],
+                  "z": "$fn ({ hass }) => {\nconst giorni = ['lunedi', 'martedi', 'mercoledi', 'giovedi', 'venerdi', 'sabato', 'domenica'];\nconst prog = giorni.map((g) => {\n  const s = hass.states['sensor.programma_salotto_' + g];\n  const v = (s && s.state ? s.state.split(',') : []).map(Number);\n  return Array.from({ length: 24 }, (_, h) => (Number.isFinite(v[h]) ? v[h] : null));\n});\nconst cls = (t) => (t === null ? 0 : t <= 5 ? 0 : t <= 17 ? 1 : t <= 18 ? 2 : t <= 19 ? 3 : t <= 20 ? 4 : 5);\n  return prog.map((r) => r.map(cls));\n}",
+                  "text": "$fn ({ hass }) => {\nconst giorni = ['lunedi', 'martedi', 'mercoledi', 'giovedi', 'venerdi', 'sabato', 'domenica'];\nconst prog = giorni.map((g) => {\n  const s = hass.states['sensor.programma_salotto_' + g];\n  const v = (s && s.state ? s.state.split(',') : []).map(Number);\n  return Array.from({ length: 24 }, (_, h) => (Number.isFinite(v[h]) ? v[h] : null));\n});\n  return prog.map((r) => r.map((t) => (t === null ? '?' : t <= 5 ? '–' : String(t))));\n}",
+                  "texttemplate": "$fn () => (window.innerWidth < 700 ? '' : '%{text}')",
+                  "textfont": {
+                    "size": 10,
+                    "color": "#ffffff"
+                  },
+                  "hovertemplate": "%{y} %{x}:00 → %{text}°<extra></extra>",
+                  "colorscale": [
+                    [
+                      0.0,
+                      "#3a3a3a"
+                    ],
+                    [
+                      0.16666666666666666,
+                      "#3a3a3a"
+                    ],
+                    [
+                      0.16666666666666666,
+                      "#1565c0"
+                    ],
+                    [
+                      0.3333333333333333,
+                      "#1565c0"
+                    ],
+                    [
+                      0.3333333333333333,
+                      "#42a5f5"
+                    ],
+                    [
+                      0.5,
+                      "#42a5f5"
+                    ],
+                    [
+                      0.5,
+                      "#ffb74d"
+                    ],
+                    [
+                      0.6666666666666666,
+                      "#ffb74d"
+                    ],
+                    [
+                      0.6666666666666666,
+                      "#ff7043"
+                    ],
+                    [
+                      0.8333333333333334,
+                      "#ff7043"
+                    ],
+                    [
+                      0.8333333333333334,
+                      "#e53935"
+                    ],
+                    [
+                      1.0,
+                      "#e53935"
+                    ]
+                  ],
+                  "zmin": 0,
+                  "zmax": 6,
+                  "showscale": false,
+                  "xgap": 2,
+                  "ygap": 2
+                },
+                {
+                  "entity": "sensor.programma_salotto_lunedi",
+                  "type": "scatter",
+                  "mode": "markers",
+                  "hoverinfo": "skip",
+                  "x": "$fn () => [String(new Date().getHours()).padStart(2, '0')]",
+                  "y": "$fn () => [['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'][new Date().getDay()]]",
+                  "marker": {
+                    "symbol": "square-open",
+                    "size": "$fn () => (window.innerWidth < 700 ? 13 : 26)",
+                    "color": "#ffffff",
+                    "line": {
+                      "width": 2,
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "card_mod": {
+                "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 8px;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+              },
+              "chart_type": "line",
+              "graph_span": "2h",
+              "header": {
+                "show": true,
+                "title": "Andamento Termico",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "apex_config": {
+                "chart": {
+                  "height": "200px"
+                },
+                "grid": {
+                  "borderColor": "var(--divider-color)",
+                  "padding": {
+                    "left": 10,
+                    "right": 10,
+                    "top": 10,
+                    "bottom": 10
+                  }
+                },
+                "legend": {
+                  "show": false
+                }
+              },
+              "yaxis": [
+                {
+                  "decimals": 1,
+                  "apex_config": {
+                    "tickAmount": 4,
+                    "forceNiceScale": true
+                  }
+                }
+              ],
+              "series": [
+                {
+                  "entity": "sensor.pid_salotto",
+                  "name": "Raw",
+                  "unit": "°C",
+                  "stroke_width": 2,
+                  "color": "#90caf9",
+                  "opacity": 0.5,
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                },
+                {
+                  "entity": "sensor.pid_salotto",
+                  "attribute": "temp_media",
+                  "name": "Media",
+                  "unit": "°C",
+                  "stroke_width": 3,
+                  "color": "#1e88e5",
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                },
+                {
+                  "entity": "sensor.pid_salotto",
+                  "attribute": "target_temp",
+                  "name": "Target",
+                  "unit": "°C",
+                  "stroke_width": 2,
+                  "color": "#ff5252",
+                  "stroke_dash": [
+                    5,
+                    5
+                  ],
+                  "curve": "stepline",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                }
+              ],
+              "update_interval": "1min"
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "card_mod": {
+                "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 8px;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+              },
+              "chart_type": "line",
+              "graph_span": "2h",
+              "header": {
+                "show": true,
+                "title": "Posizione Valvola",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "apex_config": {
+                "chart": {
+                  "height": "200px"
+                },
+                "grid": {
+                  "borderColor": "var(--divider-color)",
+                  "padding": {
+                    "left": 5,
+                    "right": 5,
+                    "top": 0,
+                    "bottom": 0
+                  }
+                },
+                "legend": {
+                  "position": "top"
+                },
+                "annotations": {
+                  "yaxis": [
+                    {
+                      "y": 10,
+                      "borderColor": "#ff5722",
+                      "label": {
+                        "text": "ON (10%)",
+                        "style": {
+                          "color": "#fff",
+                          "background": "#ff5722",
+                          "fontSize": "10px"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "yaxis": [
+                {
+                  "decimals": 0,
+                  "apex_config": {
+                    "tickAmount": 5,
+                    "forceNiceScale": true,
+                    "title": {
+                      "text": "%",
+                      "style": {
+                        "color": "#4caf50"
+                      }
+                    }
+                  }
+                }
+              ],
+              "series": [
+                {
+                  "entity": "sensor.pid_salotto",
+                  "attribute": "real_valve_pos",
+                  "name": "Reale",
+                  "unit": "%",
+                  "type": "area",
+                  "color": "#4caf50",
+                  "opacity": 0.7,
+                  "stroke_width": 3,
+                  "stroke_dash": [
+                    3,
+                    3
+                  ],
+                  "curve": "stepline",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                },
+                {
+                  "entity": "sensor.pid_salotto",
+                  "attribute": "calculate_valve_pos",
+                  "name": "Calc",
+                  "unit": "%",
+                  "color": "#2e7d32",
+                  "stroke_width": 3,
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                }
+              ],
+              "update_interval": "1min"
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "card_mod": {
+                "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 8px;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+              },
+              "chart_type": "line",
+              "graph_span": "2h",
+              "header": {
+                "show": true,
+                "title": "Componenti PID",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "apex_config": {
+                "chart": {
+                  "height": "200px"
+                },
+                "grid": {
+                  "borderColor": "var(--divider-color)",
+                  "padding": {
+                    "left": 5,
+                    "right": 5,
+                    "top": 0,
+                    "bottom": 0
+                  }
+                },
+                "legend": {
+                  "position": "top"
+                }
+              },
+              "yaxis": [
+                {
+                  "decimals": 0,
+                  "apex_config": {
+                    "forceNiceScale": true,
+                    "title": {
+                      "text": "Valore",
+                      "style": {
+                        "color": "#ff9800"
+                      }
+                    }
+                  }
+                }
+              ],
+              "series": [
+                {
+                  "entity": "sensor.pid_salotto",
+                  "attribute": "pid_p",
+                  "name": "P",
+                  "unit": "%",
+                  "color": "#ff9800",
+                  "stroke_width": 3,
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                },
+                {
+                  "entity": "sensor.pid_salotto",
+                  "attribute": "pid_i",
+                  "name": "I",
+                  "unit": "%",
+                  "color": "#9c27b0",
+                  "stroke_width": 3,
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                },
+                {
+                  "entity": "sensor.pid_salotto",
+                  "attribute": "pid_s",
+                  "name": "Sum (Σ)",
+                  "unit": "",
+                  "color": "#00bcd4",
+                  "stroke_width": 3,
+                  "stroke_dash": [
+                    2,
+                    2
+                  ],
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                }
+              ],
+              "update_interval": "1min"
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "card_mod": {
+                "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 8px;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+              },
+              "chart_type": "line",
+              "graph_span": "2h",
+              "header": {
+                "show": true,
+                "title": "Steps",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "apex_config": {
+                "chart": {
+                  "height": "200px"
+                },
+                "grid": {
+                  "borderColor": "var(--divider-color)",
+                  "padding": {
+                    "left": 0,
+                    "right": 0,
+                    "top": 0,
+                    "bottom": 0
+                  }
+                },
+                "legend": {
+                  "show": false
+                },
+                "stroke": {
+                  "curve": "stepline"
+                },
+                "tooltip": {
+                  "enabled": true,
+                  "x": {
+                    "show": false
+                  }
+                }
+              },
+              "yaxis": [
+                {
+                  "decimals": 0,
+                  "apex_config": {
+                    "forceNiceScale": true,
+                    "labels": {
+                      "show": true,
+                      "style": {
+                        "fontSize": "10px"
+                      }
+                    }
+                  }
+                }
+              ],
+              "series": [
+                {
+                  "entity": "sensor.pid_salotto",
+                  "attribute": "steps",
+                  "name": "Steps",
+                  "type": "area",
+                  "unit": " steps",
+                  "color": "#ffc107",
+                  "opacity": 0.5,
+                  "stroke_width": 3,
+                  "fill_raw": "last",
+                  "extend_to": "now",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m",
+                    "fill": "last"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                }
+              ],
+              "update_interval": "1min"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "panel",
+      "icon": "mdi:bed-single",
+      "path": "cameretta",
+      "title": "Cameretta",
+      "cards": [
+        {
+          "type": "custom:layout-card",
+          "layout_type": "custom:grid-layout",
+          "layout": {
+            "grid-template-columns": "repeat(2, minmax(0, 1fr))",
+            "grid-gap": "10px",
+            "margin": "clamp(8px, 1.5vw, 16px) auto",
+            "padding": "0",
+            "mediaquery": {
+              "(max-width: 700px)": {
+                "grid-template-columns": "minmax(0, 1fr)"
+              },
+              "(max-width: 1600px)": {
+                "grid-template-columns": "repeat(2, minmax(0, 1fr))"
+              }
+            },
+            "max-width": "min(1400px, calc(100% - min(48px, 4vw)))"
+          },
+          "cards": [
+            {
+              "type": "custom:mushroom-chips-card",
+              "card_mod": {
+                "style": "ha-card {\n  position: absolute;\n  top: 5px;\n  right: 5px;\n  z-index: 4;\n  background: none;\n  border: none;\n  box-shadow: none;\n  --chip-background: rgba(var(--rgb-primary-text-color), 0.1);\n}\n"
+              },
+              "chips": [
+                {
+                  "type": "template",
+                  "icon": "mdi:arrow-expand-all",
+                  "content": "",
+                  "tap_action": {
+                    "action": "fire-dom-event",
+                    "browser_mod": {
+                      "service": "browser_mod.popup",
+                      "data": {
+                        "title": "Cameretta - Dettaglio Plotly",
+                        "size": "wide",
+                        "content": {
+                          "type": "custom:plotly-graph",
+                          "title": "Cameretta",
+                          "refresh_interval": "auto",
+                          "hours_to_show": 4,
+                          "time_offset": "10m",
+                          "layout": {
+                            "height": 400,
+                            "plot_bgcolor": "rgba(0,0,0,0)",
+                            "paper_bgcolor": "rgba(0,0,0,0)",
+                            "margin": {
+                              "t": 80,
+                              "b": 50,
+                              "l": 50,
+                              "r": 60
+                            },
+                            "showlegend": true,
+                            "legend": {
+                              "orientation": "h",
+                              "x": 0.5,
+                              "xanchor": "center",
+                              "y": 1.1,
+                              "font": {
+                                "color": "var(--primary-text-color)"
+                              }
+                            },
+                            "yaxis": {
+                              "title": "",
+                              "ticksuffix": "°",
+                              "dtick": 0.5,
+                              "side": "right",
+                              "fixedrange": true,
+                              "gridcolor": "rgba(127, 127, 127, 0.15)",
+                              "zeroline": false,
+                              "position": 0.95,
+                              "titlefont": {
+                                "color": "var(--primary-text-color)"
+                              },
+                              "tickfont": {
+                                "color": "var(--primary-text-color)"
+                              }
+                            },
+                            "yaxis2": {
+                              "title": "",
+                              "ticksuffix": "%",
+                              "fixedrange": true,
+                              "range": [
+                                0,
+                                110
+                              ],
+                              "side": "left",
+                              "overlaying": "y",
+                              "showgrid": false,
+                              "titlefont": {
+                                "color": "var(--primary-text-color)"
+                              },
+                              "tickfont": {
+                                "color": "var(--primary-text-color)"
+                              }
+                            },
+                            "yaxis3": {
+                              "title": "",
+                              "visible": true,
+                              "side": "right",
+                              "overlaying": "y",
+                              "fixedrange": true,
+                              "showgrid": false,
+                              "ticksuffix": "",
+                              "position": 1,
+                              "dtick": 500,
+                              "tickfont": {
+                                "color": "var(--secondary-text-color)"
+                              }
+                            },
+                            "yaxis9": {
+                              "visible": false,
+                              "overlaying": "y",
+                              "range": [
+                                0,
+                                1
+                              ]
+                            }
+                          },
+                          "entities": [
+                            {
+                              "entity": "sensor.pid_cameretta",
+                              "attribute": "steps",
+                              "name": "Attività (Delta 1m)",
+                              "yaxis": "y3",
+                              "opacity": 1,
+                              "connectgaps": true,
+                              "marker": {
+                                "color": "var(--secondary-text-color)"
+                              },
+                              "line": {
+                                "width": 3,
+                                "color": "var(--secondary-text-color)"
+                              },
+                              "filters": null,
+                              "showlegend": true
+                            },
+                            {
+                              "entity": "number.cameretta_valve_position",
+                              "name": "Valvola %",
+                              "yaxis": "y2",
+                              "fill": "tozeroy",
+                              "fillcolor": "rgba(255, 167, 38, 0.1)",
+                              "line": {
+                                "color": "rgba(255, 167, 38, 0.2)",
+                                "width": 0,
+                                "shape": "hv"
+                              },
+                              "connectgaps": true,
+                              "showlegend": false
+                            },
+                            {
+                              "entity": "sensor.pid_cameretta",
+                              "attribute": "pid_s",
+                              "name": "PID S",
+                              "yaxis": "y2",
+                              "line": {
+                                "color": "var(--primary-text-color)",
+                                "width": 1,
+                                "shape": "hv"
+                              },
+                              "hovertemplate": "<b>Somma</b>: %{y:.1f}",
+                              "connectgaps": true,
+                              "filters": [
+                                {
+                                  "map_y": "y < 0 ? 0 : y"
+                                }
+                              ]
+                            },
+                            {
+                              "entity": "sensor.pid_cameretta",
+                              "attribute": "pid_p",
+                              "name": "PID P",
+                              "yaxis": "y2",
+                              "line": {
+                                "color": "#a5d6a7",
+                                "width": 1,
+                                "dash": "dot",
+                                "shape": "spline"
+                              },
+                              "hovertemplate": "<b>P</b>: %{y:.1f}",
+                              "connectgaps": true,
+                              "filters": [
+                                {
+                                  "map_y": "y < 0 ? 0 : y"
+                                }
+                              ]
+                            },
+                            {
+                              "entity": "sensor.pid_cameretta",
+                              "attribute": "pid_i",
+                              "name": "PID I",
+                              "yaxis": "y2",
+                              "line": {
+                                "color": "#ef9a9a",
+                                "width": 1,
+                                "dash": "dash",
+                                "shape": "spline"
+                              },
+                              "hovertemplate": "<b>I</b>: %{y:.1f}",
+                              "connectgaps": true,
+                              "filters": [
+                                {
+                                  "map_y": "y < 0 ? 0 : y"
+                                }
+                              ]
+                            },
+                            {
+                              "entity": "sensor.pid_cameretta",
+                              "attribute": "target_temp",
+                              "name": "Target",
+                              "yaxis": "y",
+                              "line": {
+                                "color": "#ff0000",
+                                "width": 2,
+                                "dash": "dash",
+                                "shape": "hv"
+                              },
+                              "connectgaps": true
+                            },
+                            {
+                              "entity": "climate.cameretta",
+                              "attribute": "current_temperature",
+                              "name": "Temp Valvola",
+                              "yaxis": "y",
+                              "line": {
+                                "color": "gray",
+                                "width": 2,
+                                "shape": "spline"
+                              },
+                              "connectgaps": true,
+                              "filters": [
+                                {
+                                  "sliding_window_moving_average": {
+                                    "window_size": 10,
+                                    "extended": true
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "entity": "sensor.xiaomi_cameretta_temperatura",
+                              "name": "Ambiente",
+                              "yaxis": "y",
+                              "line": {
+                                "color": "#29b6f6",
+                                "width": 3,
+                                "shape": "spline"
+                              },
+                              "connectgaps": true,
+                              "filters": [
+                                {
+                                  "sliding_window_moving_average": {
+                                    "window_size": 10,
+                                    "extended": true
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              ],
+              "alignment": "end",
+              "view_layout": {
+                "grid-column": "1 / -1"
+              }
+            },
+            {
+              "type": "custom:stack-in-card",
+              "card_mod": {
+                "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 6px 10px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+              },
+              "cards": [
+                {
+                  "type": "custom:mushroom-template-card",
+                  "primary": "Cameretta",
+                  "secondary": "{% set v = state_attr(entity, 'real_valve_pos') | int(0) %}{% if state_attr(entity, 'finestra_aperta') %}🪟 Finestra aperta: valvola chiusa{% elif state_attr(entity, 'comfort') %}🚀 Comfort: valvola aperta fino all'obiettivo{% elif state_attr(entity, 'banda_morta') %}❄️ Vicino all'obiettivo, valvola {{ v }} %{% elif v >= 10 %}🔥 Scalda, valvola {{ v }} %{% else %}💤 Valvola chiusa{% endif %}",
+                  "icon": "mdi:teddy-bear",
+                  "icon_color": "{% if state_attr(entity, 'comfort') or (state_attr(entity, 'real_valve_pos') | int(0)) >= 10 %}deep-orange{% elif state_attr(entity, 'banda_morta') %}light-blue{% else %}grey{% endif %}",
+                  "card_mod": {
+                    "style": "ha-card { background: none; border: none; box-shadow: none; padding: 4px 6px !important; }\nmushroom-state-info$ .primary { font-size: 17px !important; font-weight: 800 !important; }\nmushroom-state-info$ .secondary { font-size: 12px !important; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; }\n"
+                  },
+                  "entity": "sensor.pid_cameretta",
+                  "tap_action": {
+                    "action": "more-info"
+                  }
+                },
+                {
+                  "type": "grid",
+                  "columns": 3,
+                  "square": false,
+                  "cards": [
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ states(entity) | float(0) | round(1) }} °C",
+                      "secondary": "Adesso\nmedia {{ state_attr('sensor.pid_cameretta', 'temp_media') }}°",
+                      "icon": "mdi:thermometer",
+                      "icon_color": "orange",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.xiaomi_cameretta_temperatura",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    },
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ state_attr(entity, 'target_temp') }} °C",
+                      "secondary": "Obiettivo\n{{ 'giorno' if (state_attr(entity, 'target_temp') or 0) >= 19.5 else 'notte' }}",
+                      "icon": "mdi:bullseye-arrow",
+                      "icon_color": "red",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.pid_cameretta",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    },
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ state_attr(entity, 'real_valve_pos') }} %",
+                      "secondary": "Valvola\ncalc. {{ state_attr(entity, 'calculate_valve_pos') }} %",
+                      "icon": "mdi:valve",
+                      "icon_color": "{{ 'deep-orange' if (state_attr(entity, 'real_valve_pos') | int(0)) >= 10 else 'grey' }}",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.pid_cameretta",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "grid",
+                  "columns": 3,
+                  "square": false,
+                  "cards": [
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ (state_attr(entity, 'errore') | float(0) | round(2) | string).replace('.', ',') }}°",
+                      "secondary": "Errore\nP {{ state_attr(entity, 'pid_p') | float(0) | round(0) | int }} · I {{ (state_attr(entity, 'pid_i') | float(0) | round(1) | string).replace('.', ',') }}",
+                      "icon": "mdi:sigma",
+                      "icon_color": "purple",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.pid_cameretta",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    },
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ states(entity) | float(0) | round(0) | int }} %",
+                      "secondary": "Umidità\nstanza",
+                      "icon": "mdi:water-percent",
+                      "icon_color": "blue",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.xiaomi_cameretta_umidita",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    },
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ states(entity) | int(0) }} %",
+                      "secondary": "Batteria TRV\nsensore {{ states('sensor.xiaomi_cameretta_batteria') | int(0) }} %",
+                      "icon": "mdi:battery-high",
+                      "icon_color": "{{ 'red' if states(entity) | int(0) < 20 or states('sensor.xiaomi_cameretta_batteria') | int(0) < 20 else 'green' }}",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.cameretta_batteria",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "view_layout": {
+                "grid-column": "1 / -1"
+              }
+            },
+            {
+              "type": "custom:plotly-graph",
+              "view_layout": {
+                "grid-column": "1 / -1"
+              },
+              "card_mod": {
+                "style": "ha-card {\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  box-sizing: border-box;\n}\n"
+              },
+              "title": "Programma settimanale",
+              "refresh_interval": 300,
+              "hours_to_show": 1,
+              "raw_plotly_config": true,
+              "config": {
+                "displayModeBar": false,
+                "responsive": true
+              },
+              "layout": {
+                "height": "$fn () => (window.innerWidth < 700 ? 250 : 320)",
+                "plot_bgcolor": "rgba(0,0,0,0)",
+                "paper_bgcolor": "rgba(0,0,0,0)",
+                "margin": {
+                  "t": 26,
+                  "b": 52,
+                  "l": 40,
+                  "r": 8
+                },
+                "showlegend": false,
+                "xaxis": {
+                  "type": "category",
+                  "fixedrange": true,
+                  "side": "top",
+                  "tickvals": "$fn () => (window.innerWidth < 700 ? ['00', '03', '06', '09', '12', '15', '18', '21'] : undefined)",
+                  "tickfont": {
+                    "color": "var(--secondary-text-color)",
+                    "size": 10
+                  },
+                  "showgrid": false,
+                  "zeroline": false
+                },
+                "yaxis": {
+                  "type": "category",
+                  "fixedrange": true,
+                  "autorange": "reversed",
+                  "showgrid": false,
+                  "zeroline": false,
+                  "tickfont": {
+                    "color": "var(--primary-text-color)",
+                    "size": 12
+                  }
+                },
+                "annotations": [
+                  {
+                    "xref": "paper",
+                    "yref": "paper",
+                    "x": 0.5,
+                    "y": -0.06,
+                    "yanchor": "top",
+                    "showarrow": false,
+                    "font": {
+                      "size": 11,
+                      "color": "var(--secondary-text-color)"
+                    },
+                    "text": "<span style='color:#3a3a3a'>■</span> spento   <span style='color:#1565c0'>■</span> ≤17°   <span style='color:#42a5f5'>■</span> 18°   <span style='color:#ffb74d'>■</span> 19°   <span style='color:#ff7043'>■</span> 20°   <span style='color:#e53935'>■</span> ≥21°   □ adesso"
+                  }
+                ]
+              },
+              "entities": [
+                {
+                  "entity": "sensor.programma_cameretta_lunedi",
+                  "type": "heatmap",
+                  "x": [
+                    "00",
+                    "01",
+                    "02",
+                    "03",
+                    "04",
+                    "05",
+                    "06",
+                    "07",
+                    "08",
+                    "09",
+                    "10",
+                    "11",
+                    "12",
+                    "13",
+                    "14",
+                    "15",
+                    "16",
+                    "17",
+                    "18",
+                    "19",
+                    "20",
+                    "21",
+                    "22",
+                    "23"
+                  ],
+                  "y": [
+                    "Lun",
+                    "Mar",
+                    "Mer",
+                    "Gio",
+                    "Ven",
+                    "Sab",
+                    "Dom"
+                  ],
+                  "z": "$fn ({ hass }) => {\nconst giorni = ['lunedi', 'martedi', 'mercoledi', 'giovedi', 'venerdi', 'sabato', 'domenica'];\nconst prog = giorni.map((g) => {\n  const s = hass.states['sensor.programma_cameretta_' + g];\n  const v = (s && s.state ? s.state.split(',') : []).map(Number);\n  return Array.from({ length: 24 }, (_, h) => (Number.isFinite(v[h]) ? v[h] : null));\n});\nconst cls = (t) => (t === null ? 0 : t <= 5 ? 0 : t <= 17 ? 1 : t <= 18 ? 2 : t <= 19 ? 3 : t <= 20 ? 4 : 5);\n  return prog.map((r) => r.map(cls));\n}",
+                  "text": "$fn ({ hass }) => {\nconst giorni = ['lunedi', 'martedi', 'mercoledi', 'giovedi', 'venerdi', 'sabato', 'domenica'];\nconst prog = giorni.map((g) => {\n  const s = hass.states['sensor.programma_cameretta_' + g];\n  const v = (s && s.state ? s.state.split(',') : []).map(Number);\n  return Array.from({ length: 24 }, (_, h) => (Number.isFinite(v[h]) ? v[h] : null));\n});\n  return prog.map((r) => r.map((t) => (t === null ? '?' : t <= 5 ? '–' : String(t))));\n}",
+                  "texttemplate": "$fn () => (window.innerWidth < 700 ? '' : '%{text}')",
+                  "textfont": {
+                    "size": 10,
+                    "color": "#ffffff"
+                  },
+                  "hovertemplate": "%{y} %{x}:00 → %{text}°<extra></extra>",
+                  "colorscale": [
+                    [
+                      0.0,
+                      "#3a3a3a"
+                    ],
+                    [
+                      0.16666666666666666,
+                      "#3a3a3a"
+                    ],
+                    [
+                      0.16666666666666666,
+                      "#1565c0"
+                    ],
+                    [
+                      0.3333333333333333,
+                      "#1565c0"
+                    ],
+                    [
+                      0.3333333333333333,
+                      "#42a5f5"
+                    ],
+                    [
+                      0.5,
+                      "#42a5f5"
+                    ],
+                    [
+                      0.5,
+                      "#ffb74d"
+                    ],
+                    [
+                      0.6666666666666666,
+                      "#ffb74d"
+                    ],
+                    [
+                      0.6666666666666666,
+                      "#ff7043"
+                    ],
+                    [
+                      0.8333333333333334,
+                      "#ff7043"
+                    ],
+                    [
+                      0.8333333333333334,
+                      "#e53935"
+                    ],
+                    [
+                      1.0,
+                      "#e53935"
+                    ]
+                  ],
+                  "zmin": 0,
+                  "zmax": 6,
+                  "showscale": false,
+                  "xgap": 2,
+                  "ygap": 2
+                },
+                {
+                  "entity": "sensor.programma_cameretta_lunedi",
+                  "type": "scatter",
+                  "mode": "markers",
+                  "hoverinfo": "skip",
+                  "x": "$fn () => [String(new Date().getHours()).padStart(2, '0')]",
+                  "y": "$fn () => [['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'][new Date().getDay()]]",
+                  "marker": {
+                    "symbol": "square-open",
+                    "size": "$fn () => (window.innerWidth < 700 ? 13 : 26)",
+                    "color": "#ffffff",
+                    "line": {
+                      "width": 2,
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "card_mod": {
+                "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 8px;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+              },
+              "chart_type": "line",
+              "graph_span": "2h",
+              "header": {
+                "show": true,
+                "title": "Andamento Termico",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "apex_config": {
+                "chart": {
+                  "height": "200px"
+                },
+                "grid": {
+                  "borderColor": "var(--divider-color)",
+                  "padding": {
+                    "left": 10,
+                    "right": 10,
+                    "top": 10,
+                    "bottom": 10
+                  }
+                },
+                "legend": {
+                  "show": false
+                }
+              },
+              "yaxis": [
+                {
+                  "decimals": 1,
+                  "apex_config": {
+                    "tickAmount": 4,
+                    "forceNiceScale": true
+                  }
+                }
+              ],
+              "series": [
+                {
+                  "entity": "sensor.pid_cameretta",
+                  "name": "Raw",
+                  "unit": "°C",
+                  "stroke_width": 2,
+                  "color": "#90caf9",
+                  "opacity": 0.5,
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                },
+                {
+                  "entity": "sensor.pid_cameretta",
+                  "attribute": "temp_media",
+                  "name": "Media",
+                  "unit": "°C",
+                  "stroke_width": 3,
+                  "color": "#1e88e5",
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                },
+                {
+                  "entity": "sensor.pid_cameretta",
+                  "attribute": "target_temp",
+                  "name": "Target",
+                  "unit": "°C",
+                  "stroke_width": 2,
+                  "color": "#ff5252",
+                  "stroke_dash": [
+                    5,
+                    5
+                  ],
+                  "curve": "stepline",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                }
+              ],
+              "update_interval": "1min"
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "card_mod": {
+                "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 8px;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+              },
+              "chart_type": "line",
+              "graph_span": "2h",
+              "header": {
+                "show": true,
+                "title": "Posizione Valvola",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "apex_config": {
+                "chart": {
+                  "height": "200px"
+                },
+                "grid": {
+                  "borderColor": "var(--divider-color)",
+                  "padding": {
+                    "left": 5,
+                    "right": 5,
+                    "top": 0,
+                    "bottom": 0
+                  }
+                },
+                "legend": {
+                  "position": "top"
+                },
+                "annotations": {
+                  "yaxis": [
+                    {
+                      "y": 10,
+                      "borderColor": "#ff5722",
+                      "label": {
+                        "text": "ON (10%)",
+                        "style": {
+                          "color": "#fff",
+                          "background": "#ff5722",
+                          "fontSize": "10px"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "yaxis": [
+                {
+                  "decimals": 0,
+                  "apex_config": {
+                    "tickAmount": 5,
+                    "forceNiceScale": true,
+                    "title": {
+                      "text": "%",
+                      "style": {
+                        "color": "#4caf50"
+                      }
+                    }
+                  }
+                }
+              ],
+              "series": [
+                {
+                  "entity": "sensor.pid_cameretta",
+                  "attribute": "real_valve_pos",
+                  "name": "Reale",
+                  "unit": "%",
+                  "type": "area",
+                  "color": "#4caf50",
+                  "opacity": 0.7,
+                  "stroke_width": 3,
+                  "stroke_dash": [
+                    3,
+                    3
+                  ],
+                  "curve": "stepline",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                },
+                {
+                  "entity": "sensor.pid_cameretta",
+                  "attribute": "calculate_valve_pos",
+                  "name": "Calc",
+                  "unit": "%",
+                  "color": "#2e7d32",
+                  "stroke_width": 3,
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                }
+              ],
+              "update_interval": "1min"
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "card_mod": {
+                "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 8px;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+              },
+              "chart_type": "line",
+              "graph_span": "2h",
+              "header": {
+                "show": true,
+                "title": "Componenti PID",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "apex_config": {
+                "chart": {
+                  "height": "200px"
+                },
+                "grid": {
+                  "borderColor": "var(--divider-color)",
+                  "padding": {
+                    "left": 5,
+                    "right": 5,
+                    "top": 0,
+                    "bottom": 0
+                  }
+                },
+                "legend": {
+                  "position": "top"
+                }
+              },
+              "yaxis": [
+                {
+                  "decimals": 0,
+                  "apex_config": {
+                    "forceNiceScale": true,
+                    "title": {
+                      "text": "Valore",
+                      "style": {
+                        "color": "#ff9800"
+                      }
+                    }
+                  }
+                }
+              ],
+              "series": [
+                {
+                  "entity": "sensor.pid_cameretta",
+                  "attribute": "pid_p",
+                  "name": "P",
+                  "unit": "%",
+                  "color": "#ff9800",
+                  "stroke_width": 3,
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                },
+                {
+                  "entity": "sensor.pid_cameretta",
+                  "attribute": "pid_i",
+                  "name": "I",
+                  "unit": "%",
+                  "color": "#9c27b0",
+                  "stroke_width": 3,
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                },
+                {
+                  "entity": "sensor.pid_cameretta",
+                  "attribute": "pid_s",
+                  "name": "Sum (Σ)",
+                  "unit": "",
+                  "color": "#00bcd4",
+                  "stroke_width": 3,
+                  "stroke_dash": [
+                    2,
+                    2
+                  ],
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                }
+              ],
+              "update_interval": "1min"
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "card_mod": {
+                "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 8px;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+              },
+              "chart_type": "line",
+              "graph_span": "2h",
+              "header": {
+                "show": true,
+                "title": "Steps",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "apex_config": {
+                "chart": {
+                  "height": "200px"
+                },
+                "grid": {
+                  "borderColor": "var(--divider-color)",
+                  "padding": {
+                    "left": 0,
+                    "right": 0,
+                    "top": 0,
+                    "bottom": 0
+                  }
+                },
+                "legend": {
+                  "show": false
+                },
+                "stroke": {
+                  "curve": "stepline"
+                },
+                "tooltip": {
+                  "enabled": true,
+                  "x": {
+                    "show": false
+                  }
+                }
+              },
+              "yaxis": [
+                {
+                  "decimals": 0,
+                  "apex_config": {
+                    "forceNiceScale": true,
+                    "labels": {
+                      "show": true,
+                      "style": {
+                        "fontSize": "10px"
+                      }
+                    }
+                  }
+                }
+              ],
+              "series": [
+                {
+                  "entity": "sensor.pid_cameretta",
+                  "attribute": "steps",
+                  "name": "Steps",
+                  "type": "area",
+                  "unit": " steps",
+                  "color": "#ffc107",
+                  "opacity": 0.5,
+                  "stroke_width": 3,
+                  "fill_raw": "last",
+                  "extend_to": "now",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m",
+                    "fill": "last"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                }
+              ],
+              "update_interval": "1min"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "panel",
+      "title": "Camera da letto",
+      "path": "camera-da-letto",
+      "icon": "mdi:bed-king",
+      "cards": [
+        {
+          "type": "custom:layout-card",
+          "layout_type": "custom:grid-layout",
+          "layout": {
+            "grid-template-columns": "repeat(2, minmax(0, 1fr))",
+            "grid-gap": "10px",
+            "margin": "clamp(8px, 1.5vw, 16px) auto",
+            "padding": "0",
+            "mediaquery": {
+              "(max-width: 700px)": {
+                "grid-template-columns": "minmax(0, 1fr)"
+              },
+              "(max-width: 1600px)": {
+                "grid-template-columns": "repeat(2, minmax(0, 1fr))"
+              }
+            },
+            "max-width": "min(1400px, calc(100% - min(48px, 4vw)))"
+          },
+          "cards": [
+            {
+              "type": "custom:mushroom-chips-card",
+              "card_mod": {
+                "style": "ha-card {\n  position: absolute;\n  top: 5px;\n  right: 5px;\n  z-index: 4;\n  background: none;\n  border: none;\n  box-shadow: none;\n  --chip-background: rgba(var(--rgb-primary-text-color), 0.1);\n}\n"
+              },
+              "chips": [
+                {
+                  "type": "template",
+                  "icon": "mdi:arrow-expand-all",
+                  "content": "",
+                  "tap_action": {
+                    "action": "fire-dom-event",
+                    "browser_mod": {
+                      "service": "browser_mod.popup",
+                      "data": {
+                        "title": "Camera da letto - Dettaglio Plotly",
+                        "size": "wide",
+                        "content": {
+                          "type": "custom:plotly-graph",
+                          "title": "Camera da letto",
+                          "refresh_interval": "auto",
+                          "hours_to_show": 4,
+                          "time_offset": "10m",
+                          "layout": {
+                            "height": 400,
+                            "plot_bgcolor": "rgba(0,0,0,0)",
+                            "paper_bgcolor": "rgba(0,0,0,0)",
+                            "margin": {
+                              "t": 80,
+                              "b": 50,
+                              "l": 50,
+                              "r": 60
+                            },
+                            "showlegend": true,
+                            "legend": {
+                              "orientation": "h",
+                              "x": 0.5,
+                              "xanchor": "center",
+                              "y": 1.1,
+                              "font": {
+                                "color": "var(--primary-text-color)"
+                              }
+                            },
+                            "yaxis": {
+                              "title": "",
+                              "ticksuffix": "°",
+                              "dtick": 0.5,
+                              "side": "right",
+                              "fixedrange": true,
+                              "gridcolor": "rgba(127, 127, 127, 0.15)",
+                              "zeroline": false,
+                              "position": 0.95,
+                              "titlefont": {
+                                "color": "var(--primary-text-color)"
+                              },
+                              "tickfont": {
+                                "color": "var(--primary-text-color)"
+                              }
+                            },
+                            "yaxis2": {
+                              "title": "",
+                              "ticksuffix": "%",
+                              "fixedrange": true,
+                              "range": [
+                                0,
+                                110
+                              ],
+                              "side": "left",
+                              "overlaying": "y",
+                              "showgrid": false,
+                              "titlefont": {
+                                "color": "var(--primary-text-color)"
+                              },
+                              "tickfont": {
+                                "color": "var(--primary-text-color)"
+                              }
+                            },
+                            "yaxis3": {
+                              "title": "",
+                              "visible": true,
+                              "side": "right",
+                              "overlaying": "y",
+                              "fixedrange": true,
+                              "showgrid": false,
+                              "ticksuffix": "",
+                              "position": 1,
+                              "dtick": 500,
+                              "tickfont": {
+                                "color": "var(--secondary-text-color)"
+                              }
+                            },
+                            "yaxis9": {
+                              "visible": false,
+                              "overlaying": "y",
+                              "range": [
+                                0,
+                                1
+                              ]
+                            }
+                          },
+                          "entities": [
+                            {
+                              "entity": "sensor.pid_camera_da_letto",
+                              "attribute": "steps",
+                              "name": "Attività (Delta 1m)",
+                              "yaxis": "y3",
+                              "opacity": 1,
+                              "connectgaps": true,
+                              "marker": {
+                                "color": "var(--secondary-text-color)"
+                              },
+                              "line": {
+                                "width": 3,
+                                "color": "var(--secondary-text-color)"
+                              },
+                              "filters": null,
+                              "showlegend": true
+                            },
+                            {
+                              "entity": "number.camera_da_letto_valve_position",
+                              "name": "Valvola %",
+                              "yaxis": "y2",
+                              "fill": "tozeroy",
+                              "fillcolor": "rgba(255, 167, 38, 0.1)",
+                              "line": {
+                                "color": "rgba(255, 167, 38, 0.2)",
+                                "width": 0,
+                                "shape": "hv"
+                              },
+                              "connectgaps": true,
+                              "showlegend": false
+                            },
+                            {
+                              "entity": "sensor.pid_camera_da_letto",
+                              "attribute": "pid_s",
+                              "name": "PID S",
+                              "yaxis": "y2",
+                              "line": {
+                                "color": "var(--primary-text-color)",
+                                "width": 1,
+                                "shape": "hv"
+                              },
+                              "hovertemplate": "<b>Somma</b>: %{y:.1f}",
+                              "connectgaps": true,
+                              "filters": [
+                                {
+                                  "map_y": "y < 0 ? 0 : y"
+                                }
+                              ]
+                            },
+                            {
+                              "entity": "sensor.pid_camera_da_letto",
+                              "attribute": "pid_p",
+                              "name": "PID P",
+                              "yaxis": "y2",
+                              "line": {
+                                "color": "#a5d6a7",
+                                "width": 1,
+                                "dash": "dot",
+                                "shape": "spline"
+                              },
+                              "hovertemplate": "<b>P</b>: %{y:.1f}",
+                              "connectgaps": true,
+                              "filters": [
+                                {
+                                  "map_y": "y < 0 ? 0 : y"
+                                }
+                              ]
+                            },
+                            {
+                              "entity": "sensor.pid_camera_da_letto",
+                              "attribute": "pid_i",
+                              "name": "PID I",
+                              "yaxis": "y2",
+                              "line": {
+                                "color": "#ef9a9a",
+                                "width": 1,
+                                "dash": "dash",
+                                "shape": "spline"
+                              },
+                              "hovertemplate": "<b>I</b>: %{y:.1f}",
+                              "connectgaps": true,
+                              "filters": [
+                                {
+                                  "map_y": "y < 0 ? 0 : y"
+                                }
+                              ]
+                            },
+                            {
+                              "entity": "sensor.pid_camera_da_letto",
+                              "attribute": "target_temp",
+                              "name": "Target",
+                              "yaxis": "y",
+                              "line": {
+                                "color": "#ff0000",
+                                "width": 2,
+                                "dash": "dash",
+                                "shape": "hv"
+                              },
+                              "connectgaps": true
+                            },
+                            {
+                              "entity": "sensor.pid_camera_da_letto",
+                              "attribute": "real_valve_pos",
+                              "name": "Valvola % (attr)",
+                              "yaxis": "y2",
+                              "connectgaps": true
+                            },
+                            {
+                              "entity": "climate.camera_da_letto",
+                              "attribute": "current_temperature",
+                              "name": "Temp Valvola",
+                              "yaxis": "y",
+                              "line": {
+                                "color": "gray",
+                                "width": 2,
+                                "shape": "spline"
+                              },
+                              "connectgaps": true,
+                              "filters": [
+                                {
+                                  "sliding_window_moving_average": {
+                                    "window_size": 10,
+                                    "extended": true
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "entity": "sensor.xiaomi_camera_da_letto_temperatura",
+                              "name": "Ambiente",
+                              "yaxis": "y",
+                              "line": {
+                                "color": "#29b6f6",
+                                "width": 3,
+                                "shape": "spline"
+                              },
+                              "connectgaps": true,
+                              "filters": [
+                                {
+                                  "sliding_window_moving_average": {
+                                    "window_size": 10,
+                                    "extended": true
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              ],
+              "alignment": "end",
+              "view_layout": {
+                "grid-column": "1 / -1"
+              }
+            },
+            {
+              "type": "custom:stack-in-card",
+              "card_mod": {
+                "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 6px 10px !important;\n  box-shadow: none !important;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+              },
+              "cards": [
+                {
+                  "type": "custom:mushroom-template-card",
+                  "primary": "Camera",
+                  "secondary": "{% set v = state_attr(entity, 'real_valve_pos') | int(0) %}{% if state_attr(entity, 'finestra_aperta') %}🪟 Finestra aperta: valvola chiusa{% elif state_attr(entity, 'comfort') %}🚀 Comfort: valvola aperta fino all'obiettivo{% elif state_attr(entity, 'banda_morta') %}❄️ Vicino all'obiettivo, valvola {{ v }} %{% elif v >= 10 %}🔥 Scalda, valvola {{ v }} %{% else %}💤 Valvola chiusa{% endif %}",
+                  "icon": "mdi:bed-outline",
+                  "icon_color": "{% if state_attr(entity, 'comfort') or (state_attr(entity, 'real_valve_pos') | int(0)) >= 10 %}deep-orange{% elif state_attr(entity, 'banda_morta') %}light-blue{% else %}grey{% endif %}",
+                  "card_mod": {
+                    "style": "ha-card { background: none; border: none; box-shadow: none; padding: 4px 6px !important; }\nmushroom-state-info$ .primary { font-size: 17px !important; font-weight: 800 !important; }\nmushroom-state-info$ .secondary { font-size: 12px !important; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; }\n"
+                  },
+                  "entity": "sensor.pid_camera_da_letto",
+                  "tap_action": {
+                    "action": "more-info"
+                  }
+                },
+                {
+                  "type": "grid",
+                  "columns": 3,
+                  "square": false,
+                  "cards": [
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ states(entity) | float(0) | round(1) }} °C",
+                      "secondary": "Adesso\nmedia {{ state_attr('sensor.pid_camera_da_letto', 'temp_media') }}°",
+                      "icon": "mdi:thermometer",
+                      "icon_color": "orange",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.xiaomi_camera_da_letto_temperatura",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    },
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ state_attr(entity, 'target_temp') }} °C",
+                      "secondary": "Obiettivo\n{{ 'giorno' if (state_attr(entity, 'target_temp') or 0) >= 19.5 else 'notte' }}",
+                      "icon": "mdi:bullseye-arrow",
+                      "icon_color": "red",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.pid_camera_da_letto",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    },
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ state_attr(entity, 'real_valve_pos') }} %",
+                      "secondary": "Valvola\ncalc. {{ state_attr(entity, 'calculate_valve_pos') }} %",
+                      "icon": "mdi:valve",
+                      "icon_color": "{{ 'deep-orange' if (state_attr(entity, 'real_valve_pos') | int(0)) >= 10 else 'grey' }}",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.pid_camera_da_letto",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "grid",
+                  "columns": 3,
+                  "square": false,
+                  "cards": [
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ (state_attr(entity, 'errore') | float(0) | round(2) | string).replace('.', ',') }}°",
+                      "secondary": "Errore\nP {{ state_attr(entity, 'pid_p') | float(0) | round(0) | int }} · I {{ (state_attr(entity, 'pid_i') | float(0) | round(1) | string).replace('.', ',') }}",
+                      "icon": "mdi:sigma",
+                      "icon_color": "purple",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.pid_camera_da_letto",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    },
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ states(entity) | float(0) | round(0) | int }} %",
+                      "secondary": "Umidità\nstanza",
+                      "icon": "mdi:water-percent",
+                      "icon_color": "blue",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.xiaomi_camera_da_letto_umidita",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    },
+                    {
+                      "type": "custom:mushroom-template-card",
+                      "primary": "{{ states(entity) | int(0) }} %",
+                      "secondary": "Batteria TRV\nsensore {{ states('sensor.xiaomi_camera_da_letto_batteria') | int(0) }} %",
+                      "icon": "mdi:battery-high",
+                      "icon_color": "{{ 'red' if states(entity) | int(0) < 20 or states('sensor.xiaomi_camera_da_letto_batteria') | int(0) < 20 else 'green' }}",
+                      "layout": "vertical",
+                      "multiline_secondary": true,
+                      "card_mod": {
+                        "style": "ha-card { background: none; border: none; box-shadow: none; padding: 2px 0 !important; }\nmushroom-state-info$ .primary { font-size: 15px !important; font-weight: 700 !important; }\nmushroom-state-info$ .secondary { font-size: 11.5px !important; line-height: 1.3 !important; text-align: center; }\n"
+                      },
+                      "entity": "sensor.camera_da_letto_batteria",
+                      "tap_action": {
+                        "action": "more-info"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "view_layout": {
+                "grid-column": "1 / -1"
+              }
+            },
+            {
+              "type": "custom:plotly-graph",
+              "view_layout": {
+                "grid-column": "1 / -1"
+              },
+              "card_mod": {
+                "style": "ha-card {\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  box-sizing: border-box;\n}\n"
+              },
+              "title": "Programma settimanale",
+              "refresh_interval": 300,
+              "hours_to_show": 1,
+              "raw_plotly_config": true,
+              "config": {
+                "displayModeBar": false,
+                "responsive": true
+              },
+              "layout": {
+                "height": "$fn () => (window.innerWidth < 700 ? 250 : 320)",
+                "plot_bgcolor": "rgba(0,0,0,0)",
+                "paper_bgcolor": "rgba(0,0,0,0)",
+                "margin": {
+                  "t": 26,
+                  "b": 52,
+                  "l": 40,
+                  "r": 8
+                },
+                "showlegend": false,
+                "xaxis": {
+                  "type": "category",
+                  "fixedrange": true,
+                  "side": "top",
+                  "tickvals": "$fn () => (window.innerWidth < 700 ? ['00', '03', '06', '09', '12', '15', '18', '21'] : undefined)",
+                  "tickfont": {
+                    "color": "var(--secondary-text-color)",
+                    "size": 10
+                  },
+                  "showgrid": false,
+                  "zeroline": false
+                },
+                "yaxis": {
+                  "type": "category",
+                  "fixedrange": true,
+                  "autorange": "reversed",
+                  "showgrid": false,
+                  "zeroline": false,
+                  "tickfont": {
+                    "color": "var(--primary-text-color)",
+                    "size": 12
+                  }
+                },
+                "annotations": [
+                  {
+                    "xref": "paper",
+                    "yref": "paper",
+                    "x": 0.5,
+                    "y": -0.06,
+                    "yanchor": "top",
+                    "showarrow": false,
+                    "font": {
+                      "size": 11,
+                      "color": "var(--secondary-text-color)"
+                    },
+                    "text": "<span style='color:#3a3a3a'>■</span> spento   <span style='color:#1565c0'>■</span> ≤17°   <span style='color:#42a5f5'>■</span> 18°   <span style='color:#ffb74d'>■</span> 19°   <span style='color:#ff7043'>■</span> 20°   <span style='color:#e53935'>■</span> ≥21°   □ adesso"
+                  }
+                ]
+              },
+              "entities": [
+                {
+                  "entity": "sensor.programma_camera_lunedi",
+                  "type": "heatmap",
+                  "x": [
+                    "00",
+                    "01",
+                    "02",
+                    "03",
+                    "04",
+                    "05",
+                    "06",
+                    "07",
+                    "08",
+                    "09",
+                    "10",
+                    "11",
+                    "12",
+                    "13",
+                    "14",
+                    "15",
+                    "16",
+                    "17",
+                    "18",
+                    "19",
+                    "20",
+                    "21",
+                    "22",
+                    "23"
+                  ],
+                  "y": [
+                    "Lun",
+                    "Mar",
+                    "Mer",
+                    "Gio",
+                    "Ven",
+                    "Sab",
+                    "Dom"
+                  ],
+                  "z": "$fn ({ hass }) => {\nconst giorni = ['lunedi', 'martedi', 'mercoledi', 'giovedi', 'venerdi', 'sabato', 'domenica'];\nconst prog = giorni.map((g) => {\n  const s = hass.states['sensor.programma_camera_' + g];\n  const v = (s && s.state ? s.state.split(',') : []).map(Number);\n  return Array.from({ length: 24 }, (_, h) => (Number.isFinite(v[h]) ? v[h] : null));\n});\nconst cls = (t) => (t === null ? 0 : t <= 5 ? 0 : t <= 17 ? 1 : t <= 18 ? 2 : t <= 19 ? 3 : t <= 20 ? 4 : 5);\n  return prog.map((r) => r.map(cls));\n}",
+                  "text": "$fn ({ hass }) => {\nconst giorni = ['lunedi', 'martedi', 'mercoledi', 'giovedi', 'venerdi', 'sabato', 'domenica'];\nconst prog = giorni.map((g) => {\n  const s = hass.states['sensor.programma_camera_' + g];\n  const v = (s && s.state ? s.state.split(',') : []).map(Number);\n  return Array.from({ length: 24 }, (_, h) => (Number.isFinite(v[h]) ? v[h] : null));\n});\n  return prog.map((r) => r.map((t) => (t === null ? '?' : t <= 5 ? '–' : String(t))));\n}",
+                  "texttemplate": "$fn () => (window.innerWidth < 700 ? '' : '%{text}')",
+                  "textfont": {
+                    "size": 10,
+                    "color": "#ffffff"
+                  },
+                  "hovertemplate": "%{y} %{x}:00 → %{text}°<extra></extra>",
+                  "colorscale": [
+                    [
+                      0.0,
+                      "#3a3a3a"
+                    ],
+                    [
+                      0.16666666666666666,
+                      "#3a3a3a"
+                    ],
+                    [
+                      0.16666666666666666,
+                      "#1565c0"
+                    ],
+                    [
+                      0.3333333333333333,
+                      "#1565c0"
+                    ],
+                    [
+                      0.3333333333333333,
+                      "#42a5f5"
+                    ],
+                    [
+                      0.5,
+                      "#42a5f5"
+                    ],
+                    [
+                      0.5,
+                      "#ffb74d"
+                    ],
+                    [
+                      0.6666666666666666,
+                      "#ffb74d"
+                    ],
+                    [
+                      0.6666666666666666,
+                      "#ff7043"
+                    ],
+                    [
+                      0.8333333333333334,
+                      "#ff7043"
+                    ],
+                    [
+                      0.8333333333333334,
+                      "#e53935"
+                    ],
+                    [
+                      1.0,
+                      "#e53935"
+                    ]
+                  ],
+                  "zmin": 0,
+                  "zmax": 6,
+                  "showscale": false,
+                  "xgap": 2,
+                  "ygap": 2
+                },
+                {
+                  "entity": "sensor.programma_camera_lunedi",
+                  "type": "scatter",
+                  "mode": "markers",
+                  "hoverinfo": "skip",
+                  "x": "$fn () => [String(new Date().getHours()).padStart(2, '0')]",
+                  "y": "$fn () => [['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'][new Date().getDay()]]",
+                  "marker": {
+                    "symbol": "square-open",
+                    "size": "$fn () => (window.innerWidth < 700 ? 13 : 26)",
+                    "color": "#ffffff",
+                    "line": {
+                      "width": 2,
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "card_mod": {
+                "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 8px;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+              },
+              "chart_type": "line",
+              "graph_span": "2h",
+              "header": {
+                "show": true,
+                "title": "Andamento Termico",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "apex_config": {
+                "chart": {
+                  "height": "200px"
+                },
+                "grid": {
+                  "borderColor": "var(--divider-color)",
+                  "padding": {
+                    "left": 10,
+                    "right": 10,
+                    "top": 10,
+                    "bottom": 10
+                  }
+                },
+                "legend": {
+                  "show": false
+                }
+              },
+              "yaxis": [
+                {
+                  "decimals": 1,
+                  "apex_config": {
+                    "tickAmount": 4,
+                    "forceNiceScale": true
+                  }
+                }
+              ],
+              "series": [
+                {
+                  "entity": "sensor.pid_camera_da_letto",
+                  "name": "Raw",
+                  "unit": "°C",
+                  "stroke_width": 2,
+                  "color": "#90caf9",
+                  "opacity": 0.5,
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                },
+                {
+                  "entity": "sensor.pid_camera_da_letto",
+                  "attribute": "temp_media",
+                  "name": "Media",
+                  "unit": "°C",
+                  "stroke_width": 3,
+                  "color": "#1e88e5",
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                },
+                {
+                  "entity": "sensor.pid_camera_da_letto",
+                  "attribute": "target_temp",
+                  "name": "Target",
+                  "unit": "°C",
+                  "stroke_width": 2,
+                  "color": "#ff5252",
+                  "stroke_dash": [
+                    5,
+                    5
+                  ],
+                  "curve": "stepline",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                }
+              ],
+              "update_interval": "1min"
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "card_mod": {
+                "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 8px;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+              },
+              "chart_type": "line",
+              "graph_span": "2h",
+              "header": {
+                "show": true,
+                "title": "Posizione Valvola",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "apex_config": {
+                "chart": {
+                  "height": "200px"
+                },
+                "grid": {
+                  "borderColor": "var(--divider-color)",
+                  "padding": {
+                    "left": 5,
+                    "right": 5,
+                    "top": 0,
+                    "bottom": 0
+                  }
+                },
+                "legend": {
+                  "position": "top"
+                },
+                "annotations": {
+                  "yaxis": [
+                    {
+                      "y": 10,
+                      "borderColor": "#ff5722",
+                      "label": {
+                        "text": "ON (10%)",
+                        "style": {
+                          "color": "#fff",
+                          "background": "#ff5722",
+                          "fontSize": "10px"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "yaxis": [
+                {
+                  "decimals": 0,
+                  "apex_config": {
+                    "tickAmount": 5,
+                    "forceNiceScale": true,
+                    "title": {
+                      "text": "%",
+                      "style": {
+                        "color": "#4caf50"
+                      }
+                    }
+                  }
+                }
+              ],
+              "series": [
+                {
+                  "entity": "sensor.pid_camera_da_letto",
+                  "attribute": "real_valve_pos",
+                  "name": "Reale",
+                  "unit": "%",
+                  "type": "area",
+                  "color": "#4caf50",
+                  "opacity": 0.7,
+                  "stroke_width": 3,
+                  "stroke_dash": [
+                    3,
+                    3
+                  ],
+                  "curve": "stepline",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                },
+                {
+                  "entity": "sensor.pid_camera_da_letto",
+                  "attribute": "calculate_valve_pos",
+                  "name": "Calc",
+                  "unit": "%",
+                  "color": "#2e7d32",
+                  "stroke_width": 3,
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                }
+              ],
+              "update_interval": "1min"
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "card_mod": {
+                "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 8px;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+              },
+              "chart_type": "line",
+              "graph_span": "2h",
+              "header": {
+                "show": true,
+                "title": "Componenti PID",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "apex_config": {
+                "chart": {
+                  "height": "200px"
+                },
+                "grid": {
+                  "borderColor": "var(--divider-color)",
+                  "padding": {
+                    "left": 5,
+                    "right": 5,
+                    "top": 0,
+                    "bottom": 0
+                  }
+                },
+                "legend": {
+                  "position": "top"
+                }
+              },
+              "yaxis": [
+                {
+                  "decimals": 0,
+                  "apex_config": {
+                    "forceNiceScale": true,
+                    "title": {
+                      "text": "Valore",
+                      "style": {
+                        "color": "#ff9800"
+                      }
+                    }
+                  }
+                }
+              ],
+              "series": [
+                {
+                  "entity": "sensor.pid_camera_da_letto",
+                  "attribute": "pid_p",
+                  "name": "P",
+                  "unit": "%",
+                  "color": "#ff9800",
+                  "stroke_width": 3,
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                },
+                {
+                  "entity": "sensor.pid_camera_da_letto",
+                  "attribute": "pid_i",
+                  "name": "I",
+                  "unit": "%",
+                  "color": "#9c27b0",
+                  "stroke_width": 3,
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                },
+                {
+                  "entity": "sensor.pid_camera_da_letto",
+                  "attribute": "pid_s",
+                  "name": "Sum (Σ)",
+                  "unit": "",
+                  "color": "#00bcd4",
+                  "stroke_width": 3,
+                  "stroke_dash": [
+                    2,
+                    2
+                  ],
+                  "curve": "smooth",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                }
+              ],
+              "update_interval": "1min"
+            },
+            {
+              "type": "custom:apexcharts-card",
+              "card_mod": {
+                "style": "ha-card {\n  background: rgba(var(--rgb-card-background-color), 0.05) !important;\n  border: 1px solid var(--divider-color) !important;\n  border-radius: 20px !important;\n  padding: 8px;\n  height: 100%;\n  box-sizing: border-box;\n}\n"
+              },
+              "chart_type": "line",
+              "graph_span": "2h",
+              "header": {
+                "show": true,
+                "title": "Steps",
+                "show_states": true,
+                "colorize_states": true
+              },
+              "apex_config": {
+                "chart": {
+                  "height": "200px"
+                },
+                "grid": {
+                  "borderColor": "var(--divider-color)",
+                  "padding": {
+                    "left": 0,
+                    "right": 0,
+                    "top": 0,
+                    "bottom": 0
+                  }
+                },
+                "legend": {
+                  "show": false
+                },
+                "stroke": {
+                  "curve": "stepline"
+                },
+                "tooltip": {
+                  "enabled": true,
+                  "x": {
+                    "show": false
+                  }
+                }
+              },
+              "yaxis": [
+                {
+                  "decimals": 0,
+                  "apex_config": {
+                    "forceNiceScale": true,
+                    "labels": {
+                      "show": true,
+                      "style": {
+                        "fontSize": "10px"
+                      }
+                    }
+                  }
+                }
+              ],
+              "series": [
+                {
+                  "entity": "sensor.pid_camera_da_letto",
+                  "attribute": "steps",
+                  "name": "Steps",
+                  "type": "area",
+                  "unit": " steps",
+                  "color": "#ffc107",
+                  "opacity": 0.5,
+                  "stroke_width": 3,
+                  "fill_raw": "last",
+                  "extend_to": "now",
+                  "group_by": {
+                    "func": "last",
+                    "duration": "2m",
+                    "fill": "last"
+                  },
+                  "show": {
+                    "in_header": "raw"
+                  }
+                }
+              ],
+              "update_interval": "1min"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

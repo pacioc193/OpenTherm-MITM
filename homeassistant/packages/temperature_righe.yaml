@@ -1,0 +1,61 @@
+# Status texts for the compact rows (multiple-entity-row) of the "Temperature" dashboard.
+# State = short status line under the room name; attribute "dettaglio" = second row text.
+
+template:
+  - sensor:
+      - name: "Casa stato"
+        unique_id: righe_casa_stato
+        state: >-
+          Fuori {{ (states('sensor.temperatura_esterna_bme') | float(0) | round(1) | string).replace('.', ',') }} °C · umidità {{ states('sensor.umidita_esterna_bme') | float(0) | round(0) | int }} %
+        icon: mdi:home-thermometer-outline
+
+      - name: "Salotto stato"
+        unique_id: righe_salotto_stato
+        state: >-
+          {% set e = 'sensor.pid_salotto' %}{% set v = state_attr(e, 'real_valve_pos') | int(0) %}
+          {% if state_attr(e, 'finestra_aperta') %}🪟 Finestra aperta: valvola chiusa
+          {% elif state_attr(e, 'comfort') %}🚀 Comfort fino all'obiettivo
+          {% elif state_attr(e, 'banda_morta') %}❄️ Vicino all'obiettivo, valvola {{ v }} %
+          {% elif v >= 10 %}🔥 Scalda, valvola {{ v }} %
+          {% else %}💤 Valvola chiusa{% endif %}
+        attributes:
+          dettaglio: >-
+            {% set e = 'sensor.pid_salotto' %}Media {{ (state_attr(e, 'temp_media') | float(0) | round(1) | string).replace('.', ',') }}° · P {{ state_attr(e, 'pid_p') | float(0) | round(0) | int }} · I {{ (state_attr(e, 'pid_i') | float(0) | round(1) | string).replace('.', ',') }}
+        icon: mdi:sofa-outline
+
+      - name: "Cameretta stato"
+        unique_id: righe_cameretta_stato
+        state: >-
+          {% set e = 'sensor.pid_cameretta' %}{% set v = state_attr(e, 'real_valve_pos') | int(0) %}
+          {% if state_attr(e, 'finestra_aperta') %}🪟 Finestra aperta: valvola chiusa
+          {% elif state_attr(e, 'comfort') %}🚀 Comfort fino all'obiettivo
+          {% elif state_attr(e, 'banda_morta') %}❄️ Vicino all'obiettivo, valvola {{ v }} %
+          {% elif v >= 10 %}🔥 Scalda, valvola {{ v }} %
+          {% else %}💤 Valvola chiusa{% endif %}
+        attributes:
+          dettaglio: >-
+            {% set e = 'sensor.pid_cameretta' %}Media {{ (state_attr(e, 'temp_media') | float(0) | round(1) | string).replace('.', ',') }}° · P {{ state_attr(e, 'pid_p') | float(0) | round(0) | int }} · I {{ (state_attr(e, 'pid_i') | float(0) | round(1) | string).replace('.', ',') }}
+        icon: mdi:teddy-bear
+
+      - name: "Camera da letto stato"
+        unique_id: righe_camera_da_letto_stato
+        state: >-
+          {% set e = 'sensor.pid_camera_da_letto' %}{% set v = state_attr(e, 'real_valve_pos') | int(0) %}
+          {% if state_attr(e, 'finestra_aperta') %}🪟 Finestra aperta: valvola chiusa
+          {% elif state_attr(e, 'comfort') %}🚀 Comfort fino all'obiettivo
+          {% elif state_attr(e, 'banda_morta') %}❄️ Vicino all'obiettivo, valvola {{ v }} %
+          {% elif v >= 10 %}🔥 Scalda, valvola {{ v }} %
+          {% else %}💤 Valvola chiusa{% endif %}
+        attributes:
+          dettaglio: >-
+            {% set e = 'sensor.pid_camera_da_letto' %}Media {{ (state_attr(e, 'temp_media') | float(0) | round(1) | string).replace('.', ',') }}° · P {{ state_attr(e, 'pid_p') | float(0) | round(0) | int }} · I {{ (state_attr(e, 'pid_i') | float(0) | round(1) | string).replace('.', ',') }}
+        icon: mdi:bed-outline
+
+      - name: "Bagno stato"
+        unique_id: righe_bagno_stato
+        state: >-
+          {{ '🔌 Stufetta accesa' if states('sensor.presa_bagno_power') | float(0) > 100 else '♨️ Senza valvola, scalda con la caldaia' }}
+        attributes:
+          dettaglio: >-
+            Salita {{ ('%+.1f' | format(states('sensor.salita_bagno') | float(0))).replace('.', ',') }} °/h
+        icon: mdi:bathtub-outline
