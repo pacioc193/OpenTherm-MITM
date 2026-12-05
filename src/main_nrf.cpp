@@ -349,6 +349,9 @@ static uint8_t  bthomePacketId  = 0;
 static uint8_t  bthomeSlot      = 0;
 static uint8_t  lastBeaconSeq   = 0;
 static uint32_t lastAdvMs       = 0;
+static uint32_t advCalls        = 0;
+static uint32_t advSkipConn     = 0;
+static uint32_t bootResetReas   = 0;
 static uint32_t lastStatMs      = 0;
 
 static void onBleScanRx(ble_gap_evt_adv_report_t* report) {
@@ -482,7 +485,8 @@ static inline void feedWatchdog() {
 }
 
 static void updateBTHomeAdvertising(uint32_t nowMs) {
-  if (Bluefruit.connected()) return; // Never mutate advertising while peripheral slot is connected
+  advCalls++;
+  if (Bluefruit.connected()) { advSkipConn++; return; } // Never mutate advertising while connected
 
   lastAdvMs = nowMs;
 
@@ -564,6 +568,8 @@ static void setupBle() {
 }
 
 void setup() {
+  bootResetReas = NRF_POWER->RESETREAS; // bit0 pin, bit1 WDT, bit2 soft reset, bit3 lockup
+  NRF_POWER->RESETREAS = 0xFFFFFFFFUL;
   // Active-LOW onboard RGB LEDs: brief 200ms green boot blink, then all OFF for 2xAA battery life
   pinMode(LED_RED, OUTPUT);   digitalWrite(LED_RED, HIGH);
   pinMode(LED_BLUE, OUTPUT);  digitalWrite(LED_BLUE, HIGH);
@@ -652,6 +658,17 @@ void loop() {
         pwrEdgesBase  = mitm.thermostatEdges + mitm.boilerEdges;
         otStatChar.write("PWR: RESET");
         bleNotifyLine("PWR: RESET");
+      } else if (strncmp(cmd, "dbg=1", 5) == 0) {
+        const BoilerCache& c = mitm.cache;
+        char dbg[128];
+        snprintf(dbg, sizeof(dbg), "DBG now=%lu first=%lu rdy=%d%d%d conn=%u adv=%d last=%lu calls=%lu skip=%lu rst=%lX wk=%lu",
+                 (unsigned long)now, (unsigned long)c.firstDataMs,
+                 bthomeSlotReady(0, c, now) ? 1 : 0, bthomeSlotReady(1, c, now) ? 1 : 0, bthomeSlotReady(2, c, now) ? 1 : 0,
+                 (unsigned)Bluefruit.connected(), Bluefruit.Advertising.isRunning() ? 1 : 0, (unsigned long)lastAdvMs,
+                 (unsigned long)advCalls, (unsigned long)advSkipConn, (unsigned long)bootResetReas,
+                 (unsigned long)pwrLoopWakes);
+        otStatChar.write(dbg);
+        bleNotifyLine(dbg);
       } else if (otApplyGattCommand(mitm, (const uint8_t*)localCmd, n, now)) {
         char stat[64];
         snprintf(stat, sizeof(stat), "OK: ");

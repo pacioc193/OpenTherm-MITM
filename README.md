@@ -111,7 +111,7 @@ flash.bat esp32 ota          :: build + upload over Wi-Fi to opentherm-mitm.loca
 flash.bat esp32c3 usb        :: ESP32-C3 (or esp32s3)
 flash.bat nrf usb            :: build + upload Seeed XIAO nRF52840 over USB
 flash.bat monitor            :: serial monitor (921600 baud)
-python ble_tool.py ota       :: wireless BLE DFU update of the XIAO nRF52840
+python ble_tool.py ota       :: wireless BLE DFU update of the XIAO nRF52840 (~2.5 min, PRN 8 = bootloader max)
 usb_proxy.bat                :: local web UI at http://localhost:8080
 ```
 

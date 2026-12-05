@@ -304,9 +304,11 @@ DFU_CTRL_UUID = "00001531-1212-efde-1523-785feabcd123"
 DFU_PKT_UUID  = "00001532-1212-efde-1523-785feabcd123"
 
 
-async def run_nrf_ble_ota(zip_path: str, retries=1, scan_timeout=15.0):
+async def run_nrf_ble_ota(zip_path: str, retries=1, scan_timeout=15.0, prn=8):
     import json
+    import time
     import zipfile
+    t_start = time.monotonic()
 
     with zipfile.ZipFile(zip_path, "r") as zf:
         manifest = json.loads(zf.read("manifest.json").decode("utf-8"))["manifest"]["application"]
@@ -372,10 +374,10 @@ async def run_nrf_ble_ota(zip_path: str, retries=1, scan_timeout=15.0):
             await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x02, 0x01]), response=True)
             await wait_resp(0x02)
 
-            # 3) Set Packet Receipt Notification every 6 packets (op=0x08)
-            #    Hardware flow control: wait for nRF52840 0x11 PRN ACK after every 6 packets
-            #    (120 bytes) so SoftDevice RX / Flash buffers never overflow, with zero extra sleep.
-            prn = 6
+            # 3) Set Packet Receipt Notification every `prn` packets (op=0x08)
+            #    Flow control: wait for the nRF52840 0x11 PRN ACK after every `prn` packets so the
+            #    SoftDevice RX / flash buffers never overflow. Fewer ACKs = fewer BLE round trips = faster.
+            t_upload = time.monotonic()
             await client.write_gatt_char(DFU_CTRL_UUID, struct.pack("<BH", 0x08, prn), response=True)
 
             # 4) Receive Firmware Image (op=0x03)
@@ -406,7 +408,8 @@ async def run_nrf_ble_ota(zip_path: str, retries=1, scan_timeout=15.0):
                         print(f"[OTA] Uploading... {pct:3d}% ({sent}/{total} bytes)", flush=True)
             if not got_done:
                 await wait_resp(0x03)
-            print("[OTA] Image received! Validating...", flush=True)
+            dt = max(0.001, time.monotonic() - t_upload)
+            print(f"[OTA] Image received in {dt:.1f}s ({total / 1024 / dt:.2f} KB/s, PRN={prn}). Validating...", flush=True)
 
             # 5) Validate (op=0x04) & Activate + Reset (op=0x05)
             await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x04]), response=True)
@@ -416,11 +419,11 @@ async def run_nrf_ble_ota(zip_path: str, retries=1, scan_timeout=15.0):
                 await client.write_gatt_char(DFU_CTRL_UUID, bytes([0x05]), response=True)
             except Exception:
                 pass
-            print("[OTA] Done! Device is rebooting with the new firmware.", flush=True)
+            print(f"[OTA] Done in {time.monotonic() - t_start:.1f}s! Device is rebooting with the new firmware.", flush=True)
 
     if need_retry:
         await asyncio.sleep(3.0)
-        await run_nrf_ble_ota(zip_path, retries=retries - 1, scan_timeout=scan_timeout)
+        await run_nrf_ble_ota(zip_path, retries=retries - 1, scan_timeout=scan_timeout, prn=prn)
 
 
 async def run_ble_console(duration_s=None, initial_cmd=None):
@@ -490,13 +493,16 @@ def main():
         elif args[0] == "ota":
             zp = r".pio\build\xiao_nrf52840\firmware.zip"
             scan_to = 15.0
+            prn = 8  # Adafruit bootloader max: PRN 9+ fails with 0x06 (8 x 20 B RX buffer)
             i = 1
             while i < len(args):
                 if args[i] == "--timeout" and i + 1 < len(args):
                     scan_to = float(args[i + 1]); i += 2
+                elif args[i] == "--prn" and i + 1 < len(args):
+                    prn = max(1, int(args[i + 1])); i += 2
                 else:
                     zp = args[i]; i += 1
-            asyncio.run(run_nrf_ble_ota(zp, scan_timeout=scan_to))
+            asyncio.run(run_nrf_ble_ota(zp, scan_timeout=scan_to, prn=prn))
         elif args[0] == "cmd" and len(args) == 5:
             asyncio.run(run_gatt_cmd(args[1], args[2], args[3], args[4]))
         else:

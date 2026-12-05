@@ -135,7 +135,7 @@ struct OpenThermMitm {
   static const uint32_t THERM_REPLY_TIMEOUT_MS = 950;  // give up forwarding a thermostat request
   static const uint32_t EXTRA_REPLY_TIMEOUT_MS = 250;  // our own probe/reset/extra poll/scan
   static const uint32_t BUS_IDLE_GAP_MS        = 100;  // min idle time before we inject a frame
-  static const uint32_t HELD_REQ_MAX_MS        = 300;  // max delay of a thermostat request behind our probe
+  static const uint32_t HELD_REQ_MAX_MS        = 450;  // max delay of a thermostat request behind our probe
   static const uint32_t EXTRA_POLL_PERIOD_MS   = 2000;
 
   OpenThermPins pins;
@@ -180,6 +180,7 @@ struct OpenThermMitm {
   uint32_t heldRaw        = 0;
   uint32_t heldMs         = 0;
   uint32_t lastBusMs      = 0;     // last boiler-bus activity (tx start or reply received)
+  uint32_t lastOwnReplyMs = 0;     // last reply to one of OUR frames (boiler needs >= 100 ms before next request)
 
   // Non-thermostat IDs polled in the background (MITM), one every EXTRA_POLL_PERIOD_MS
   static const uint8_t EXTRA_ID_COUNT = 7;
@@ -540,6 +541,11 @@ struct OpenThermMitm {
     return (nowMs - lastBusMs) >= BUS_IDLE_GAP_MS;
   }
 
+  // After the boiler answered one of our own frames it needs the standard 100 ms gap before the next request
+  bool ownGapElapsed(uint32_t nowMs) const {
+    return (nowMs - lastOwnReplyMs) >= BUS_IDLE_GAP_MS;
+  }
+
   bool extraPollDue(uint32_t nowMs) const {
     return extraPoll && mode == MODE_MITM && (nowMs - lastExtraMs >= EXTRA_POLL_PERIOD_MS);
   }
@@ -571,7 +577,7 @@ struct OpenThermMitm {
     };
     if (cmd.active)   due(cmd.expiresMs);
     if (thermPending) due(thermPendingMs + THERM_REPLY_TIMEOUT_MS);
-    if (heldValid)    due(heldMs + HELD_REQ_MAX_MS);
+    if (heldValid)    due((!extraWaiting && !scanWaiting) ? lastOwnReplyMs + BUS_IDLE_GAP_MS : heldMs + HELD_REQ_MAX_MS);
     if (extraWaiting) due(lastBoilerTxMs + EXTRA_REPLY_TIMEOUT_MS);
     if (scanWaiting)  due(scanSentMs + EXTRA_REPLY_TIMEOUT_MS);
     if (mode != MODE_MIRROR && !thermPending && !heldValid && !extraWaiting && !scanWaiting) {
@@ -613,7 +619,7 @@ struct OpenThermMitm {
           thermPendingMs = nowMs;
           lastBusMs      = nowMs;
         } else if (mode == MODE_MITM) {
-          if (extraWaiting || scanWaiting) {
+          if (extraWaiting || scanWaiting || !ownGapElapsed(nowMs)) {
             // Our own probe is on the bus: delay the thermostat request until its reply (or timeout)
             heldValid = true;
             heldRaw   = rawReq;
@@ -641,9 +647,11 @@ struct OpenThermMitm {
           txThermostat(rawRep);
         } // Mirror: the ISR already copied the reply to the thermostat
       } else if (rep.parityOk && extraWaiting && rep.id == extraId) {
-        extraWaiting = false; // Our own probe/reset/extra poll: never forwarded to the thermostat
+        extraWaiting   = false; // Our own probe/reset/extra poll: never forwarded to the thermostat
+        lastOwnReplyMs = nowMs;
       } else if (rep.parityOk && scanWaiting && rep.id == scanNextId) {
         if (onScanResult) onScanResult(scanNextId, rawRep);
+        lastOwnReplyMs = nowMs;
         scanAdvance();
       }
       // Anything else (late or corrupted reply) is dropped
@@ -658,11 +666,11 @@ struct OpenThermMitm {
     }
 
     // 4) Release a thermostat request delayed behind our own probe
-    if (heldValid && !extraWaiting && !scanWaiting) {
+    if (heldValid && nowMs - heldMs >= HELD_REQ_MAX_MS) {
+      heldValid = false; // Too late for the thermostat: drop it, it will repeat the request
+    } else if (heldValid && !extraWaiting && !scanWaiting && ownGapElapsed(nowMs)) {
       heldValid = false;
-      if (mode == MODE_MITM && nowMs - heldMs < HELD_REQ_MAX_MS) {
-        forwardThermostatRequest(heldRaw, nowMs);
-      }
+      if (mode == MODE_MITM) forwardThermostatRequest(heldRaw, nowMs);
     }
 
     // 5) Inject our own frame only when the boiler bus is idle (never in Mirror)
