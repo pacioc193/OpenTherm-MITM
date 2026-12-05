@@ -351,6 +351,42 @@ static uint8_t  lastBeaconSeq   = 0;
 static uint32_t lastAdvMs       = 0;
 static uint32_t advCalls        = 0;
 static uint32_t advSkipConn     = 0;
+static uint32_t advSetErr       = 0;
+
+// Bluefruit's BLEAdvertising::_start() keeps a function-static ble_gap_adv_data_t whose length is captured on the
+// FIRST start only, so a later, longer payload would be truncated (boot starts with flags only = 3 bytes).
+// Update the payload directly through the SoftDevice instead; while advertising, SD v6+ requires new buffers on
+// every update, hence the double buffering.
+static uint8_t advBuf[2][BLE_GAP_ADV_SET_DATA_SIZE_MAX];
+static uint8_t srBuf[2][BLE_GAP_ADV_SET_DATA_SIZE_MAX];
+static uint8_t advBufIdx = 0;
+
+static bool setAdvPayload(const uint8_t* svc, size_t svcLen) {
+  uint8_t* a = advBuf[advBufIdx];
+  uint8_t* s = srBuf[advBufIdx];
+  size_t i = 0;
+  a[i++] = 2;
+  a[i++] = BLE_GAP_AD_TYPE_FLAGS;
+  a[i++] = BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE;
+  if (svcLen > 0) {
+    if (i + 2 + svcLen > BLE_GAP_ADV_SET_DATA_SIZE_MAX) return false;
+    a[i++] = (uint8_t)(svcLen + 1);
+    a[i++] = BLE_GAP_AD_TYPE_SERVICE_DATA;
+    memcpy(a + i, svc, svcLen);
+    i += svcLen;
+  }
+  uint8_t sl = Bluefruit.ScanResponse.count();
+  memcpy(s, Bluefruit.ScanResponse.getData(), sl);
+  ble_gap_adv_data_t d;
+  d.adv_data.p_data      = a;
+  d.adv_data.len         = (uint16_t)i;
+  d.scan_rsp_data.p_data = s;
+  d.scan_rsp_data.len    = sl;
+  uint8_t hdl = 0; // The SoftDevice supports a single advertising set (handle 0, configured by Bluefruit)
+  uint32_t err = sd_ble_gap_adv_set_configure(&hdl, &d, NULL);
+  advBufIdx ^= 1U;
+  return err == NRF_SUCCESS;
+}
 static uint32_t bootResetReas   = 0;
 static uint32_t lastStatMs      = 0;
 
@@ -445,11 +481,11 @@ static void buildPowerReport(char* out, size_t maxLen, uint32_t nowMs) {
   uint64_t pwmUs = (uint64_t)pwrPwmTxCnt * 34000ULL;
   if (pwmUs > upUs) pwmUs = upUs;
 
-  // nRF52840 PS v1.1 (3.0V, DC-DC ON): base=12uA, cpu=3300uA, pwm+hfint=400uA, scan 2.5%=115uA, adv 100ms +4dBm=70uA
+  // nRF52840 PS v1.1 (3.0V, DC-DC ON): base=12uA, cpu=3300uA, pwm+hfint=400uA, scan 80%=3700uA, adv 100ms +4dBm=70uA
   uint32_t uaBase = 12;
   uint32_t uaCpu  = (uint32_t)((3300ULL * cpuUs) / upUs);
   uint32_t uaPwm  = (uint32_t)((400ULL * pwmUs) / upUs);
-  uint32_t uaScan = 115;
+  uint32_t uaScan = 3700;
   uint32_t uaAdv  = Bluefruit.connected() ? 45 : 70;
   uint32_t estUa  = uaBase + uaCpu + uaPwm + uaScan + uaAdv;
   uint32_t months = (estUa > 0) ? (2500000UL / (estUa * 720UL)) : 99UL; // 2xAA 2500 mAh
@@ -513,23 +549,16 @@ static void updateBTHomeAdvertising(uint32_t nowMs) {
     if (n > 0) bthomePacketId = pid;
   }
 
-  if (Bluefruit.Advertising.isRunning()) {
-    Bluefruit.Advertising.stop();
-    delay(8); // Let SoftDevice finish any active radio event before modifying _data[]
+  if (!Bluefruit.Advertising.isRunning()) {
+    // Bluefruit only starts the (connectable) advertising set; its payload is replaced right below
+    Bluefruit.Advertising.restartOnDisconnect(true);
+    Bluefruit.Advertising.setInterval(160, 192); // 100 ms .. 120 ms (~9-10 broadcasts per 1s slot)
+    if (!Bluefruit.Advertising.start(0)) {
+      delay(25);
+      Bluefruit.Advertising.start(0);
+    }
   }
-  Bluefruit.Advertising.clearData();
-  Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
-  if (n > 0) {
-    Bluefruit.Advertising.addData(BLE_GAP_AD_TYPE_SERVICE_DATA, svcData, 2 + n); // <= 24B (+3B flags +4B AD/UUID <= 31B)
-  }
-  Bluefruit.ScanResponse.clearData();
-  Bluefruit.ScanResponse.addName();
-  Bluefruit.Advertising.restartOnDisconnect(true);
-  Bluefruit.Advertising.setInterval(160, 192); // 100 ms .. 120 ms (~9-10 broadcasts per 1s slot)
-  if (!Bluefruit.Advertising.start(0)) {
-    delay(25);
-    Bluefruit.Advertising.start(0);
-  }
+  if (!setAdvPayload(svcData, n > 0 ? 2 + n : 0)) advSetErr++; // <= 24B (+3B flags +4B AD/UUID <= 31B)
 }
 
 static void setupBle() {
@@ -556,12 +585,17 @@ static void setupBle() {
   otStatChar.setMaxLen(96);
   otStatChar.begin();
 
-  // Passive scanner for Shelly 3x BLE.advertiseOnce() burst (~9.5s)
+  // Passive scanner for the Shelly BLE.advertiseOnce() command beacon bursts
   Bluefruit.Scanner.setRxCallback(onBleScanRx);
   Bluefruit.Scanner.restartOnDisconnect(true);
-  Bluefruit.Scanner.setInterval(3200, 80); // 50ms window every 2.0s (2.5% duty cycle)
+  Bluefruit.Scanner.setInterval(160, 128); // 80ms window every 100ms (80% duty): Shelly beacons caught within ~0.1s
   Bluefruit.Scanner.useActiveScan(false);
   Bluefruit.Scanner.start(0);
+
+  Bluefruit.Advertising.clearData();
+  Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
+  Bluefruit.ScanResponse.clearData();
+  Bluefruit.ScanResponse.addName();
 
   getCachedBatteryPct(millis()); // Populate pwrLastVddMv immediately on boot
   updateBTHomeAdvertising(millis());
@@ -661,11 +695,11 @@ void loop() {
       } else if (strncmp(cmd, "dbg=1", 5) == 0) {
         const BoilerCache& c = mitm.cache;
         char dbg[128];
-        snprintf(dbg, sizeof(dbg), "DBG now=%lu first=%lu rdy=%d%d%d conn=%u adv=%d last=%lu calls=%lu skip=%lu rst=%lX wk=%lu",
+        snprintf(dbg, sizeof(dbg), "DBG now=%lu first=%lu rdy=%d%d%d conn=%u adv=%d last=%lu calls=%lu skip=%lu err=%lu rst=%lX wk=%lu",
                  (unsigned long)now, (unsigned long)c.firstDataMs,
                  bthomeSlotReady(0, c, now) ? 1 : 0, bthomeSlotReady(1, c, now) ? 1 : 0, bthomeSlotReady(2, c, now) ? 1 : 0,
                  (unsigned)Bluefruit.connected(), Bluefruit.Advertising.isRunning() ? 1 : 0, (unsigned long)lastAdvMs,
-                 (unsigned long)advCalls, (unsigned long)advSkipConn, (unsigned long)bootResetReas,
+                 (unsigned long)advCalls, (unsigned long)advSkipConn, (unsigned long)advSetErr, (unsigned long)bootResetReas,
                  (unsigned long)pwrLoopWakes);
         otStatChar.write(dbg);
         bleNotifyLine(dbg);
