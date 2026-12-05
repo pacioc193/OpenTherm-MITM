@@ -27,10 +27,16 @@
 //
 // Packet 3 (COUNTS, 22 bytes):
 //   0x00 = packet_id (uint8)
-//   0x09 = count (uint8, unitless) x3     -> ID 005 faultCode, ID 013 FHB last fault, ID 003 memberId
+//   0x09 = count (uint8, unitless) x3     -> ID 005 faultCode, ID 013 FHB last fault, ID 139 ignition counter
 //   0x16 = connectivity boolean           -> cmdActive (MITM override active)
 //   0x2F = moisture (uint8, %)            -> ID 077 Immergas requested modulation %
-//   0x3D = count (uint16, unitless) x3    -> ID 035 fan setpoint RPM (Hz x 60), ID 085 fan actual RPM, ID 101 raw
+//   0x3D = count (uint16, unitless) x3    -> ID 035 fan setpoint RPM (Hz x 60), ID 085 fan actual RPM, ID 142 burner counter
+//
+// Packet 4 (EXTRA, 6 bytes):
+//   0x00 = packet_id (uint8)
+//   0x08 = dew point (sint16, 0.01 C)     -> ID 033 exhaust (flue) temperature
+//   Every packet uses object types no other packet uses: Home Assistant keys BTHome entities by
+//   type + position, so a type shared across packets would make two values fight over one entity.
 //
 // A packet is only broadcast once every Data ID it carries has been received since boot
 // (or 60 s after the first OpenTherm data as a fallback), so Home Assistant never sees boot-time zeros.
@@ -42,16 +48,18 @@ static inline bool bthomeIdsSeen(const BoilerCache& c, const uint8_t* ids, size_
   return all || (nowMs - c.firstDataMs >= 60000UL);
 }
 
-// slot: 0 = TEMPS, 1 = BOILER, 2 = COUNTS
+// slot: 0 = TEMPS, 1 = BOILER, 2 = COUNTS, 3 = EXTRA
 static inline bool bthomeSlotReady(uint8_t slot, const BoilerCache& c, uint32_t nowMs) {
   static const uint8_t TEMPS_IDS[]  = { OT_ID_BOILER_TEMP, OT_ID_DHW_TEMP, OT_ID_ROOM_TEMP,
                                         OT_ID_TSET, OT_ID_ROOM_SETPOINT, OT_ID_DHW_SETPOINT };
   static const uint8_t BOILER_IDS[] = { OT_ID_STATUS, OT_ID_REL_MOD_LEVEL, OT_ID_MAX_REL_MOD, OT_ID_FLAME_CURRENT };
-  static const uint8_t COUNTS_IDS[] = { OT_ID_FAULT_FLAGS, OT_ID_FHB_ENTRY, OT_ID_SLAVE_CONFIG,
-                                        OT_ID_MOD_REQ, OT_ID_FAN_SPEED, OT_ID_FAN_RPM, OT_ID_OEM_101 };
+  static const uint8_t COUNTS_IDS[] = { OT_ID_FAULT_FLAGS, OT_ID_FHB_ENTRY, OT_ID_OEM_IGNITIONS, OT_ID_OEM_BURNER,
+                                        OT_ID_MOD_REQ, OT_ID_FAN_SPEED, OT_ID_FAN_RPM };
+  static const uint8_t EXTRA_IDS[]  = { OT_ID_EXHAUST_TEMP };
   if (slot == 0) return bthomeIdsSeen(c, TEMPS_IDS,  sizeof(TEMPS_IDS),  nowMs);
   if (slot == 1) return bthomeIdsSeen(c, BOILER_IDS, sizeof(BOILER_IDS), nowMs);
-  return bthomeIdsSeen(c, COUNTS_IDS, sizeof(COUNTS_IDS), nowMs);
+  if (slot == 2) return bthomeIdsSeen(c, COUNTS_IDS, sizeof(COUNTS_IDS), nowMs);
+  return bthomeIdsSeen(c, EXTRA_IDS, sizeof(EXTRA_IDS), nowMs);
 }
 
 static inline size_t buildBTHomeTemps(uint8_t* out,
@@ -154,7 +162,7 @@ static inline size_t buildBTHomeCounts(uint8_t* out,
   };
   putCount8(c.faultCode);
   putCount8(c.fhbLastFault);
-  putCount8((uint8_t)(c.slaveConfig & 0xFFU));
+  putCount8(c.oemIgnitions);
 
   out[i++] = 0x16; // connectivity boolean -> MITM Override Active
   out[i++] = cmdActive ? 1 : 0;
@@ -170,7 +178,23 @@ static inline size_t buildBTHomeCounts(uint8_t* out,
   };
   putCount16(c.fanSetRpm);
   putCount16(c.fanRpm);
-  putCount16(c.oem101);
+  putCount16(c.oemBurnerCnt);
 
+  return i;
+}
+
+static inline size_t buildBTHomeExtra(uint8_t* out,
+                                      size_t maxLen,
+                                      uint8_t packetId,
+                                      const BoilerCache& c) {
+  if (maxLen < 6) return 0;
+  size_t i = 0;
+  out[i++] = 0x40; // BTHome v2, unencrypted
+  out[i++] = 0x00;
+  out[i++] = packetId;
+  int16_t v = (int16_t)(c.exhaustTemp * 100.0f);
+  out[i++] = 0x08; // dew point (sint16, 0.01 C) -> ID 033 exhaust temperature
+  out[i++] = (uint8_t)(v & 0xFF);
+  out[i++] = (uint8_t)((v >> 8) & 0xFF);
   return i;
 }

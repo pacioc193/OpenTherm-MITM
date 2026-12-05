@@ -18,6 +18,17 @@ static const uint8_t OT_GATT_SVC_UUID_LE[16]  = {0x9e,0xca,0xdc,0x24,0x0e,0xe5,0
 static const uint8_t OT_GATT_CMD_UUID_LE[16]  = {0x9e,0xca,0xdc,0x24,0x0e,0xe5,0xa9,0xe0,0x93,0xf3,0xa3,0xb5,0x02,0x00,0x40,0x6e};
 static const uint8_t OT_GATT_STAT_UUID_LE[16] = {0x9e,0xca,0xdc,0x24,0x0e,0xe5,0xa9,0xe0,0x93,0xf3,0xa3,0xb5,0x03,0x00,0x40,0x6e};
 
+// Parse "a:b" (decimal or 0x hex). False when there is no ':' separator.
+static inline bool otParsePair(const char* s, long& a, long& b) {
+  const char* colon = strchr(s, ':');
+  if (!colon) return false;
+  char* end = nullptr;
+  a = strtol(s, &end, 0);
+  if (end != colon) return false;
+  b = strtol(colon + 1, &end, 0);
+  return end != colon + 1;
+}
+
 // Apply a single key=val setting (works for MITM overrides, Fake Boiler values, and mode).
 static inline bool otApplyKeyValue(OpenThermMitm& mitm,
                                    const char* key,
@@ -48,7 +59,10 @@ static inline bool otApplyKeyValue(OpenThermMitm& mitm,
     if (val <= 0.0f) { r.active = false; }
     else { r.active = true; r.expiresMs = nowMs + (uint32_t)(val * 60.0f) * 1000UL; }
   }
-  else if (strcmp(key, "dhw_set")    == 0) { c.dhwSetpoint = val; r.dhwSetpoint = val; r.overrideDhwSet = true; }
+  else if (strcmp(key, "dhw_set")    == 0) {
+    if (fake) c.dhwSetpoint = val;
+    r.dhwSetpoint = val; r.overrideDhwSet = true;
+  }
   else if (strcmp(key, "max_ch")     == 0) { val = otSafeFlow(val); c.maxChSetpoint = val; r.maxChSetpoint = val; r.overrideMaxCh = true; }
   // Fake Boiler / diagnostics settings
   else if (strcmp(key, "boiler_t")   == 0) { c.boilerTemp = val; c.manualOverride = true; }
@@ -61,9 +75,36 @@ static inline bool otApplyKeyValue(OpenThermMitm& mitm,
   else if (strcmp(key, "fault")      == 0) { c.fault = (val != 0); }
   else if (strcmp(key, "fault_code") == 0) { c.faultCode = (uint8_t)val; c.fault = (val > 0); }
   else if (strcmp(key, "manual")       == 0) { c.manualOverride = (val != 0); }
-  else if (strcmp(key, "scan")         == 0) { if (val != 0) mitm.startBoilerScan(); else mitm.stopBoilerScan(); }
+  // scan=1 -> IDs 0..255, scan=128:255 -> ID range, scan=0 -> stop
+  else if (strcmp(key, "scan")         == 0) {
+    long a = 0, b = 0;
+    if (otParsePair(valStr, a, b)) mitm.startBoilerScan((uint8_t)a, (uint8_t)b);
+    else if (val != 0)             mitm.startBoilerScan();
+    else                           mitm.stopBoilerScan();
+  }
+  // iscan=11:42 -> READ ID 11 with index 0..41 in the high byte
+  else if (strcmp(key, "iscan")        == 0) {
+    long id = 0, count = 0;
+    if (!otParsePair(valStr, id, count) || id < 0 || id > 255 || count < 1 || count > 256) return false;
+    mitm.startIndexedScan((uint8_t)id, (uint16_t)count);
+  }
   else if (strcmp(key, "reset_boiler") == 0) { if (val != 0) mitm.requestBoilerReset(); }
-  else if (strcmp(key, "probe")        == 0) { mitm.requestProbeId((uint8_t)val); }
+  // probe=19 -> READ ID 19, probe=11:5 -> READ ID 11 with index 5 in the high byte
+  else if (strcmp(key, "probe")        == 0) {
+    long id = 0, idx = 0;
+    if (otParsePair(valStr, id, idx)) mitm.requestProbeId((uint8_t)id, (uint16_t)((idx & 0xFF) << 8));
+    else                              mitm.requestProbeId((uint8_t)val);
+  }
+  // write=57:70 -> one WRITE_DATA (f8.8 value) to test which setpoints the boiler accepts.
+  // Only standard setpoint IDs: 1 TSet, 14 MaxMod, 56 DHW setpoint, 57 max CH setpoint.
+  else if (strcmp(key, "write")        == 0) {
+    long id = 0, v = 0;
+    if (!otParsePair(valStr, id, v) || !(id == 1 || id == 14 || id == 56 || id == 57)) return false;
+    float fv = (float)v;
+    if (id == 1 || id == 57) fv = otSafeFlow(fv);
+    if (fv < 0.0f || fv > 100.0f) return false;
+    mitm.requestWriteId((uint8_t)id, otFromFloat(fv));
+  }
   else if (strcmp(key, "extra_poll")   == 0) { mitm.extraPoll = (val != 0); }
   else return false;
 

@@ -123,14 +123,15 @@ static void updateBTHomeAdvertising() {
   uint8_t payload[26];
   uint32_t nowMs = millis();
   size_t n = 0;
-  for (uint8_t tries = 0; tries < 3 && n == 0; tries++) {
+  for (uint8_t tries = 0; tries < 4 && n == 0; tries++) {
     uint8_t slot = bthomeSlot;
-    bthomeSlot = (bthomeSlot + 1U) % 3U;
+    bthomeSlot = (bthomeSlot + 1U) % 4U;
     if (!bthomeSlotReady(slot, mitm.cache, nowMs)) continue;
     uint8_t pid = (uint8_t)(bthomePacketId + 1U);
     if (slot == 0)      n = buildBTHomeTemps(payload, sizeof(payload), pid, mitm.cache);
     else if (slot == 1) n = buildBTHomeBoiler(payload, sizeof(payload), pid, 100 /* USB powered */, mitm.cache);
-    else                n = buildBTHomeCounts(payload, sizeof(payload), pid, mitm.cache, mitm.cmd.active);
+    else if (slot == 2) n = buildBTHomeCounts(payload, sizeof(payload), pid, mitm.cache, mitm.cmd.active);
+    else                n = buildBTHomeExtra(payload, sizeof(payload), pid, mitm.cache);
     if (n > 0) bthomePacketId = pid;
   }
   if (n == 0) return; // No OpenTherm data yet: never broadcast boot-time zeros
@@ -198,8 +199,9 @@ static void setupBTHome() {
   updateBTHomeAdvertising();
 }
 
-static void onSerialScanResult(uint8_t id, uint32_t rawRep) {
-  if (id == 255) {
+static void onSerialScanResult(uint8_t id, uint16_t reqData, uint32_t rawRep, bool done) {
+  (void)reqData;
+  if (done) {
     Serial.println("SCAN:DONE");
     bleNotifyLine("SCAN:DONE");
     return;

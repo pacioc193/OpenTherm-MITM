@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <bluefruit.h>
+#include <InternalFileSystem.h>
 
 #include "pins.h"
 #include "opentherm_mitm.h"
@@ -430,14 +431,21 @@ static void onBleLogFrame(const FrameLogEntry& e) {
   bleNotifyLine(bLine);
 }
 
-static void onBleScanResult(uint8_t id, uint32_t rawRep) {
+// "SCAN:033 READ_ACK 0x1D33 OK", indexed: "SCAN:011[05] READ_ACK 0x0524 OK", no reply: "... NO_REPLY"
+static void onBleScanResult(uint8_t id, uint16_t reqData, uint32_t rawRep, bool done) {
   if (!Bluefruit.connected() || !otStatChar.notifyEnabled()) return;
-  if (id == 255) { bleNotifyLine("SCAN:DONE"); return; }
-  if (rawRep == 0) return;
-  OpenThermFrame f = otDecode(rawRep);
+  if (done) { bleNotifyLine("SCAN:DONE"); return; }
+  char tag[16];
+  if (mitm.scanIndexed) snprintf(tag, sizeof(tag), "%03u[%02u]", id, (unsigned)(reqData >> 8));
+  else                  snprintf(tag, sizeof(tag), "%03u", id);
   char line[64];
-  snprintf(line, sizeof(line), "SCAN:%03u %s 0x%04X %s",
-           id, otMsgTypeName(f.type), f.value, f.parityOk ? "OK" : "BAD");
+  if (rawRep == 0) {
+    snprintf(line, sizeof(line), "SCAN:%s NO_REPLY", tag);
+  } else {
+    OpenThermFrame f = otDecode(rawRep);
+    snprintf(line, sizeof(line), "SCAN:%s %s 0x%04X %s",
+             tag, otMsgTypeName(f.type), f.value, f.parityOk ? "OK" : "BAD");
+  }
   bleNotifyLine(line);
 }
 
@@ -527,15 +535,15 @@ static void updateBTHomeAdvertising(uint32_t nowMs) {
   lastAdvMs = nowMs;
 
   uint8_t svcData[28];
-  // 16-bit Service Data UUID 0xFCD2 (little-endian: 0xD2, 0xFC) + 3-slot BTHome v2 payload (<= 24 B)
+  // 16-bit Service Data UUID 0xFCD2 (little-endian: 0xD2, 0xFC) + 4-slot BTHome v2 payload (<= 24 B)
   svcData[0] = 0xD2;
   svcData[1] = 0xFC;
 
   // Pick the next slot whose OpenTherm data is already known (no boot-time zeros in Home Assistant)
   size_t n = 0;
-  for (uint8_t tries = 0; tries < 3 && n == 0; tries++) {
+  for (uint8_t tries = 0; tries < 4 && n == 0; tries++) {
     uint8_t slot = bthomeSlot;
-    bthomeSlot = (bthomeSlot + 1U) % 3U;
+    bthomeSlot = (bthomeSlot + 1U) % 4U;
     if (!bthomeSlotReady(slot, mitm.cache, nowMs)) continue;
     uint8_t pid = (uint8_t)(bthomePacketId + 1U);
     if (slot == 0) {
@@ -543,8 +551,10 @@ static void updateBTHomeAdvertising(uint32_t nowMs) {
       n = buildBTHomeTemps(svcData + 2, sizeof(svcData) - 2, pid, mitm.cache, vdd);
     } else if (slot == 1) {
       n = buildBTHomeBoiler(svcData + 2, sizeof(svcData) - 2, pid, getCachedBatteryPct(nowMs), mitm.cache);
-    } else {
+    } else if (slot == 2) {
       n = buildBTHomeCounts(svcData + 2, sizeof(svcData) - 2, pid, mitm.cache, mitm.cmd.active);
+    } else {
+      n = buildBTHomeExtra(svcData + 2, sizeof(svcData) - 2, pid, mitm.cache);
     }
     if (n > 0) bthomePacketId = pid;
   }
@@ -601,6 +611,48 @@ static void setupBle() {
   updateBTHomeAdvertising(millis());
 }
 
+// Persistent settings in the internal flash (LittleFS, shared with Bluefruit bonding).
+// Only the DHW setpoint for now: it survives reboots and Shelly/BLE outages.
+// Written only when the value changed and stayed stable for 30 s (flash wear, ~85 ms CPU stall).
+static const char*    CFG_PATH       = "/otcfg.bin";
+static const uint32_t CFG_MAGIC      = 0x4F544331UL; // "OTC1"
+static const uint32_t CFG_SETTLE_MS  = 30000UL;
+struct PersistCfg { uint32_t magic; uint8_t dhwSet; uint8_t pad[3]; };
+static uint8_t  cfgSavedDhw   = 0;
+static uint8_t  cfgSeenDhw    = 0;
+static uint32_t cfgChangedMs  = 0;
+
+static void loadPersistCfg() {
+  using namespace Adafruit_LittleFS_Namespace;
+  InternalFS.begin();
+  PersistCfg cfg = {};
+  File f(InternalFS);
+  if (f.open(CFG_PATH, FILE_O_READ)) {
+    if (f.read(&cfg, sizeof(cfg)) == (int)sizeof(cfg) && cfg.magic == CFG_MAGIC &&
+        cfg.dhwSet >= 30 && cfg.dhwSet <= 65) {
+      mitm.cmd.dhwSetpoint = (float)cfg.dhwSet;
+    }
+    f.close();
+  }
+  cfgSavedDhw = cfgSeenDhw = (uint8_t)(mitm.cmd.dhwSetpoint + 0.5f);
+}
+
+static void maybeSavePersistCfg(uint32_t nowMs) {
+  using namespace Adafruit_LittleFS_Namespace;
+  uint8_t dhw = (uint8_t)(mitm.cmd.dhwSetpoint + 0.5f);
+  if (dhw != cfgSeenDhw) { cfgSeenDhw = dhw; cfgChangedMs = nowMs; return; }
+  if (dhw == cfgSavedDhw || nowMs - cfgChangedMs < CFG_SETTLE_MS) return;
+  if (dhw < 30 || dhw > 65) return;
+  PersistCfg cfg = { CFG_MAGIC, dhw, {0, 0, 0} };
+  InternalFS.remove(CFG_PATH);
+  File f(InternalFS);
+  if (f.open(CFG_PATH, FILE_O_WRITE)) {
+    f.write((const uint8_t*)&cfg, sizeof(cfg));
+    f.close();
+  }
+  cfgSavedDhw = dhw; // even on failure: never retry in a tight loop
+}
+
 void setup() {
   bootResetReas = NRF_POWER->RESETREAS; // bit0 pin, bit1 WDT, bit2 soft reset, bit3 lockup
   NRF_POWER->RESETREAS = 0xFFFFFFFFUL;
@@ -636,6 +688,7 @@ void setup() {
   mitm.start();
 
   setupBle();
+  loadPersistCfg(); // after Bluefruit.begin(): InternalFS is already mounted for bonding
   setupRtc2Micros(); // Start after Bluefruit.begin() so 32.768 kHz LFCLK is already running
   pwrStartMs   = millis();
   pwrEdgesBase = 0;
@@ -715,8 +768,9 @@ void loop() {
 
   // 3) Process OpenTherm frames & MITM / Fake Boiler / Scanner state machine
   mitm.loop(now);
+  maybeSavePersistCfg(now);
 
-  // 4) Fixed 1-second 3-packet round-robin BTHome v2 rotation & 10s GATT status refresh
+  // 4) Fixed 1-second 4-packet round-robin BTHome v2 rotation & 10s GATT status refresh
   if (!Bluefruit.connected() && (!Bluefruit.Advertising.isRunning() || (now - lastAdvMs >= 1000UL))) {
     updateBTHomeAdvertising(now);
   }
