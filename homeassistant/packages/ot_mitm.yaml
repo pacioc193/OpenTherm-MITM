@@ -73,3 +73,50 @@ script:
       - action: script.ot_mitm_invia
         data:
           comando: "reset_boiler=1"
+
+# Short status texts for the compact summary rows (multiple-entity-row) of the dashboard.
+template:
+  - sensor:
+      - name: "Caldaia stato"
+        unique_id: ot_mitm_caldaia_stato
+        state: >-
+          {% if is_state('binary_sensor.salotto_opentherm_termostato_problema', 'on') %}Guasto, codice {{ states('sensor.salotto_opentherm_termostato_errore_attivo') }}
+          {% elif is_state('binary_sensor.salotto_opentherm_termostato_fiamma', 'on') and is_state('binary_sensor.salotto_opentherm_termostato_acqua_calda_acs', 'on') %}Scalda l'acqua
+          {% elif is_state('binary_sensor.salotto_opentherm_termostato_fiamma', 'on') %}Riscaldamento acceso
+          {% elif is_state('binary_sensor.salotto_opentherm_termostato_riscaldamento', 'on') %}Richiesta, fiamma spenta
+          {% else %}A riposo{% endif %}
+        icon: >-
+          {% if is_state('binary_sensor.salotto_opentherm_termostato_problema', 'on') %}mdi:alert-circle
+          {% elif is_state('binary_sensor.salotto_opentherm_termostato_fiamma', 'on') %}mdi:fire
+          {% else %}mdi:water-boiler{% endif %}
+      - name: "Acqua calda stato"
+        unique_id: ot_mitm_acqua_calda_stato
+        state: >-
+          {% set want = states('input_number.acs_setpoint') | float(0) %}
+          {% set got = states('sensor.salotto_opentherm_termostato_setpoint_acs') | float(0) %}
+          {% if is_state('binary_sensor.salotto_opentherm_termostato_acqua_calda_acs', 'on') %}In uso
+          {% elif (want - got) | abs < 0.5 %}Pronta a {{ got | round(0) | int }} °C
+          {% else %}Invio {{ want | round(0) | int }} °C in corso{% endif %}
+        icon: >-
+          {{ 'mdi:shower-head' if is_state('binary_sensor.salotto_opentherm_termostato_acqua_calda_acs', 'on') else 'mdi:water-thermometer' }}
+      - name: "Gateway stato"
+        unique_id: ot_mitm_gateway_stato
+        state: >-
+          {{ 'Comanda la caldaia' if is_state('binary_sensor.salotto_opentherm_termostato_mitm', 'on') else 'In ascolto' }}
+        icon: mdi:bluetooth-connect
+      - name: "Caldaia oggi"
+        unique_id: ot_mitm_caldaia_oggi
+        state: >-
+          {{ states('sensor.caldaia_accensioni_oggi') | int(0) }} accensioni
+        icon: mdi:calendar-today
+      - name: "Bruciatore stato"
+        unique_id: ot_mitm_bruciatore_stato
+        state: >-
+          {% if is_state('binary_sensor.salotto_opentherm_termostato_fiamma', 'on') %}Acceso al {{ states('sensor.salotto_opentherm_termostato_modulazione_attuale') | int(0) }} %{% else %}Spento{% endif %}
+        icon: mdi:smoke
+      - name: "Caldaia errori"
+        unique_id: ot_mitm_caldaia_errori
+        state: >-
+          {% if is_state('binary_sensor.salotto_opentherm_termostato_problema', 'on') %}Blocco, codice {{ states('sensor.salotto_opentherm_termostato_errore_attivo') }}{% else %}Nessun guasto{% endif %}
+        icon: >-
+          {{ 'mdi:alert-circle' if is_state('binary_sensor.salotto_opentherm_termostato_problema', 'on') else 'mdi:check-circle-outline' }}

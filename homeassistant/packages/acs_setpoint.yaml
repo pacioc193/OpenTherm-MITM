@@ -1,5 +1,5 @@
 # Acqua calda sanitaria: temperatura impostabile da Home Assistant.
-# HA -> Shelly KVS "ot_cfg" {"dhw_set": X} -> beacon BLE (byte 10) -> gateway nRF (salvata in flash)
+# HA -> Shelly KVS "ot_cfg" {"dhw_set": X} -> beacon BLE (byte 10), plus direct ot_mitm.send for immediacy -> gateway nRF (salvata in flash)
 # -> WRITE ID 56 alla caldaia finché la caldaia non riporta lo stesso valore.
 # Senza Shelly o senza HA il gateway usa l'ultimo valore salvato (predefinito 45 °C).
 
@@ -40,3 +40,10 @@ automation:
       - action: rest_command.shelly_acs_setpoint
         data:
           value: "{{ states('input_number.acs_setpoint') | int }}"
+      # Immediate path: the Shelly only re-sends its beacon every ~2 min; the direct BLE
+      # command applies it now (the next beacon carries the same value from the KVS).
+      - action: ot_mitm.send
+        continue_on_error: true
+        data:
+          command: "dhw_set={{ states('input_number.acs_setpoint') | int }}"
+          wait: 0.5
