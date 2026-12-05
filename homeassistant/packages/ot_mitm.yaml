@@ -1,0 +1,75 @@
+# Gateway OpenTherm (XIAO nRF52840): comandi diretti da Home Assistant.
+# Strada secondaria rispetto allo Shelly: HA si collega via Bluetooth solo per il comando
+# e si scollega subito (nessun consumo a riposo). I sensori BTHome continuano ad arrivare.
+# Lo Shelly ri-applica a ogni beacon modo, riscaldamento on/off, mandata, limite fiamma e ACS:
+# per quelli un comando diretto dura fino al beacon successivo. L'ACS si imposta con
+# input_number.acs_setpoint (passa dallo Shelly, vedi acs_setpoint.yaml).
+
+# The ot_mitm: integration key lives in ot_mitm_integration.yaml: if the custom integration
+# is missing, only that package fails and these helpers/scripts still load.
+
+input_text:
+  ot_mitm_comando:
+    name: "Gateway: comando"
+    icon: mdi:console-line
+    max: 64
+  ot_mitm_risposta:
+    name: "Gateway: ultima risposta"
+    icon: mdi:message-reply-text
+    max: 255
+
+script:
+  ot_mitm_invia:
+    alias: "Gateway: invia comando"
+    icon: mdi:bluetooth-transfer
+    mode: queued
+    fields:
+      comando:
+        description: "Comando key=val (vuoto = usa il campo Gateway: comando)"
+        example: "probe=33"
+        selector:
+          text:
+    sequence:
+      - variables:
+          cmd: "{{ comando | default(states('input_text.ot_mitm_comando'), true) | trim }}"
+      - condition: template
+        value_template: "{{ cmd | length > 0 }}"
+      - action: ot_mitm.send
+        data:
+          command: "{{ cmd }}"
+        response_variable: r
+        continue_on_error: true
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.ot_mitm_risposta
+        data:
+          # Keep command replies (OK/DBG/PWR/SCAN...) and, for probe/write, only the boiler
+          # frame of the requested ID; drop the rest of the live bus log.
+          value: >-
+            {% if r is defined and r.status is defined %}
+            {% set arg = cmd.split('=')[1] if '=' in cmd else '' %}
+            {% set id = arg.split(':')[0] | int(-1) %}
+            {% set tag = (' %03d' % id) if id >= 0 and cmd.split('=')[0] in ['probe', 'write'] else '#none#' %}
+            {% set frames = r.lines | select('search', 'B->E') | select('search', tag) | list %}
+            {% set replies = r.lines | reject('search', '^(E->B|B->E|E->T|T->E|B->T)') | list %}
+            {% set out = (frames + replies) | unique | list %}
+            {{ (now().strftime('%H:%M:%S') ~ ' ' ~ cmd ~ ' -> ' ~ ((out | join(' | ')) if out else r.status))[:255] }}
+            {% else %}
+            {{ (now().strftime('%H:%M:%S') ~ ' ' ~ cmd ~ ' -> ERRORE: gateway non raggiungibile')[:255] }}
+            {% endif %}
+
+  ot_mitm_stato:
+    alias: "Gateway: leggi diagnostica"
+    icon: mdi:stethoscope
+    sequence:
+      - action: script.ot_mitm_invia
+        data:
+          comando: "dbg=1"
+
+  ot_mitm_reset_caldaia:
+    alias: "Gateway: reset blocco caldaia"
+    icon: mdi:restart-alert
+    sequence:
+      - action: script.ot_mitm_invia
+        data:
+          comando: "reset_boiler=1"

@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <bluefruit.h>
 #include <InternalFileSystem.h>
+#include <nrf_nvic.h>
 
 #include "pins.h"
 #include "opentherm_mitm.h"
@@ -528,9 +529,16 @@ static inline void feedWatchdog() {
   NRF_WDT->RR[0] = WDT_RR_RR_Reload;
 }
 
+static const uint8_t BLE_FALLBACK_MAGIC = 0xB1;
+static uint8_t blePeriphMax = 1;
+
+static bool advAllowed() {
+  return Bluefruit.Periph.connected() < blePeriphMax;
+}
+
 static void updateBTHomeAdvertising(uint32_t nowMs) {
   advCalls++;
-  if (Bluefruit.connected()) { advSkipConn++; return; } // Never mutate advertising while connected
+  if (!advAllowed()) { advSkipConn++; return; } // No free peripheral link: the SoftDevice cannot advertise
 
   lastAdvMs = nowMs;
 
@@ -571,10 +579,27 @@ static void updateBTHomeAdvertising(uint32_t nowMs) {
   if (!setAdvPayload(svcData, n > 0 ? 2 + n : 0)) advSetErr++; // <= 24B (+3B flags +4B AD/UUID <= 31B)
 }
 
-static void setupBle() {
-  Bluefruit.autoConnLed(false);
+// 2 peripheral links: while one client (Home Assistant, ble_tool) is connected, the free link keeps
+// the connectable BTHome advertising running, so HA sensors never freeze during a GATT command.
+// If the SoftDevice cannot fit 2 links in the linker's RAM reservation, begin() fails: we mark it in
+// GPREGRET2 and soft-reset into the proven 1-link configuration, so BLE (and OTA) is never lost.
+static void beginBle() {
+  bool fallback = (NRF_POWER->GPREGRET2 == BLE_FALLBACK_MAGIC); // SoftDevice not enabled yet: direct access is fine
+  NRF_POWER->GPREGRET2 = 0;
+  if (!fallback) {
+    Bluefruit.configPrphBandwidth(BANDWIDTH_HIGH); // MTU 128: a full OpenTherm log line still fits in 1 notify
+    if (Bluefruit.begin(2, 1)) { blePeriphMax = 2; return; }
+    sd_power_gpregret_set(1, BLE_FALLBACK_MAGIC); // SoftDevice is enabled now: POWER is restricted
+    sd_nvic_SystemReset();
+  }
   Bluefruit.configPrphBandwidth(BANDWIDTH_MAX); // Larger MTU so full OpenTherm log lines fit in 1 notify
   Bluefruit.begin(1, 1); // 1 peripheral (BTHome/GATT/DFU) + 1 central (Shelly beacon scanner)
+  blePeriphMax = 1;
+}
+
+static void setupBle() {
+  Bluefruit.autoConnLed(false);
+  beginBle();
   sd_power_dcdc_mode_set(NRF_POWER_DCDC_ENABLE); // Enable internal DC-DC (~35-40% radio/CPU savings)
   Bluefruit.setTxPower(4);
   Bluefruit.setName("OT-MITM");
@@ -748,10 +773,10 @@ void loop() {
       } else if (strncmp(cmd, "dbg=1", 5) == 0) {
         const BoilerCache& c = mitm.cache;
         char dbg[128];
-        snprintf(dbg, sizeof(dbg), "DBG now=%lu first=%lu rdy=%d%d%d conn=%u adv=%d last=%lu calls=%lu skip=%lu err=%lu rst=%lX wk=%lu",
+        snprintf(dbg, sizeof(dbg), "DBG now=%lu first=%lu rdy=%d%d%d%d conn=%u/%u adv=%d last=%lu calls=%lu skip=%lu err=%lu rst=%lX wk=%lu",
                  (unsigned long)now, (unsigned long)c.firstDataMs,
-                 bthomeSlotReady(0, c, now) ? 1 : 0, bthomeSlotReady(1, c, now) ? 1 : 0, bthomeSlotReady(2, c, now) ? 1 : 0,
-                 (unsigned)Bluefruit.connected(), Bluefruit.Advertising.isRunning() ? 1 : 0, (unsigned long)lastAdvMs,
+                 bthomeSlotReady(0, c, now) ? 1 : 0, bthomeSlotReady(1, c, now) ? 1 : 0, bthomeSlotReady(2, c, now) ? 1 : 0, bthomeSlotReady(3, c, now) ? 1 : 0,
+                 (unsigned)Bluefruit.Periph.connected(), (unsigned)blePeriphMax, Bluefruit.Advertising.isRunning() ? 1 : 0, (unsigned long)lastAdvMs,
                  (unsigned long)advCalls, (unsigned long)advSkipConn, (unsigned long)advSetErr, (unsigned long)bootResetReas,
                  (unsigned long)pwrLoopWakes);
         otStatChar.write(dbg);
@@ -771,7 +796,7 @@ void loop() {
   maybeSavePersistCfg(now);
 
   // 4) Fixed 1-second 4-packet round-robin BTHome v2 rotation & 10s GATT status refresh
-  if (!Bluefruit.connected() && (!Bluefruit.Advertising.isRunning() || (now - lastAdvMs >= 1000UL))) {
+  if (advAllowed() && (!Bluefruit.Advertising.isRunning() || (now - lastAdvMs >= 1000UL))) {
     updateBTHomeAdvertising(now);
   }
   if (now - lastStatMs >= 10000UL) {
@@ -782,7 +807,7 @@ void loop() {
   }
 
   // 5) Event-driven FreeRTOS tickless sleep (GPIOTE PORT ISR / BLE commands wake immediately)
-  uint32_t nextAdvIn = Bluefruit.connected()
+  uint32_t nextAdvIn = !advAllowed()
       ? 1000UL
       : ((now - lastAdvMs >= 1000UL) ? 0UL : (1000UL - (now - lastAdvMs)));
   uint32_t sleepMs = (nextAdvIn > 1000UL ? 1000UL : nextAdvIn);

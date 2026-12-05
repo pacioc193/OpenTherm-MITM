@@ -1,0 +1,21 @@
+send:
+  fields:
+    command:
+      required: true
+      example: "probe=33"
+      selector:
+        text:
+    address:
+      required: false
+      example: "CE:D1:25:B0:08:8C"
+      selector:
+        text:
+    wait:
+      required: false
+      default: 1.5
+      selector:
+        number:
+          min: 0
+          max: 30
+          step: 0.5
+          unit_of_measurement: s

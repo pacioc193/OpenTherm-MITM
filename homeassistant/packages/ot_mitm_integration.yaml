@@ -1,0 +1,3 @@
+# Loads custom_components/ot_mitm (action ot_mitm.send). Kept alone so a missing
+# integration does not stop the other gateway helpers from loading.
+ot_mitm:

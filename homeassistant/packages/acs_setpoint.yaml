@@ -1,0 +1,42 @@
+# Acqua calda sanitaria: temperatura impostabile da Home Assistant.
+# HA -> Shelly KVS "ot_cfg" {"dhw_set": X} -> beacon BLE (byte 10) -> gateway nRF (salvata in flash)
+# -> WRITE ID 56 alla caldaia finché la caldaia non riporta lo stesso valore.
+# Senza Shelly o senza HA il gateway usa l'ultimo valore salvato (predefinito 45 °C).
+
+input_number:
+  acs_setpoint:
+    name: "Acqua calda: temperatura"
+    min: 30
+    max: 60
+    step: 1
+    unit_of_measurement: "°C"
+    icon: mdi:water-thermometer
+    mode: slider
+
+rest_command:
+  shelly_acs_setpoint:
+    url: "http://192.168.1.230/rpc/KVS.Set"
+    method: POST
+    content_type: "application/json"
+    payload: '{"key":"ot_cfg","value":"{\"dhw_set\":{{ value | int }}}"}'
+
+automation:
+  - id: acs_setpoint_to_shelly
+    alias: "Acqua calda: invia la temperatura al gateway"
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: input_number.acs_setpoint
+        not_from: ["unknown", "unavailable"]
+        not_to: ["unknown", "unavailable"]
+    conditions:
+      # Not when the helper is first created (it would start at 30): Shelly KVS and the gateway flash keep the value
+      - condition: template
+        value_template: "{{ trigger.from_state is not none }}"
+      - condition: template
+        value_template: "{{ 30 <= states('input_number.acs_setpoint') | int(0) <= 60 }}"
+    actions:
+      - delay: 3
+      - action: rest_command.shelly_acs_setpoint
+        data:
+          value: "{{ states('input_number.acs_setpoint') | int }}"
