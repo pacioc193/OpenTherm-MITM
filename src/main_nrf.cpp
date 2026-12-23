@@ -490,11 +490,11 @@ static void buildPowerReport(char* out, size_t maxLen, uint32_t nowMs) {
   uint64_t pwmUs = (uint64_t)pwrPwmTxCnt * 34000ULL;
   if (pwmUs > upUs) pwmUs = upUs;
 
-  // nRF52840 PS v1.1 (3.0V, DC-DC ON): base=12uA, cpu=3300uA, pwm+hfint=400uA, scan 80%=3700uA, adv 100ms +4dBm=70uA
+  // nRF52840 PS v1.1 (3.0V, DC-DC ON): base=12uA, cpu=3300uA, pwm+hfint=400uA, scan 10%=460uA, adv 100ms +4dBm=70uA
   uint32_t uaBase = 12;
   uint32_t uaCpu  = (uint32_t)((3300ULL * cpuUs) / upUs);
   uint32_t uaPwm  = (uint32_t)((400ULL * pwmUs) / upUs);
-  uint32_t uaScan = 3700;
+  uint32_t uaScan = 460;
   uint32_t uaAdv  = Bluefruit.connected() ? 45 : 70;
   uint32_t estUa  = uaBase + uaCpu + uaPwm + uaScan + uaAdv;
   uint32_t months = (estUa > 0) ? (2500000UL / (estUa * 720UL)) : 99UL; // 2xAA 2500 mAh
@@ -623,7 +623,7 @@ static void setupBle() {
   // Passive scanner for the Shelly BLE.advertiseOnce() command beacon bursts
   Bluefruit.Scanner.setRxCallback(onBleScanRx);
   Bluefruit.Scanner.restartOnDisconnect(true);
-  Bluefruit.Scanner.setInterval(160, 128); // 80ms window every 100ms (80% duty): Shelly beacons caught within ~0.1s
+  Bluefruit.Scanner.setInterval(1600, 160); // 100ms window every 1s (10% duty): the Shelly repeats each command 5x over ~6s
   Bluefruit.Scanner.useActiveScan(false);
   Bluefruit.Scanner.start(0);
 
