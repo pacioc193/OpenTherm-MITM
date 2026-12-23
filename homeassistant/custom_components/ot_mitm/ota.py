@@ -37,7 +37,10 @@ RESPONSE, RECEIPT = 0x10, 0x11
 OK, INVALID_STATE = 0x01, 0x02
 
 CHUNK = 20
-PRN = 8  # the bootloader has 8 receive buffers: more packets in flight get dropped
+# Slow on purpose: a dropped packet cannot be recovered on old bootloaders, so the next one leaves only
+# after the board confirmed the previous one and had time to write it to flash.
+PRN = 1
+PAUSE_S = 0.02
 MAX_ZIP = 1024 * 1024
 MAX_IMAGE = 800 * 1024
 SAFE_RESET_VERSION = (0, 10, 0)
@@ -422,6 +425,7 @@ class Updater:
             raise OtaError("la scheda ha rifiutato la descrizione del firmware")
         if await session.received():  # also drains late replies to the init packet
             raise Corrupt("byte inattesi prima dell'invio")
+        self.best = 0  # newer bootloaders restart after 6 silent minutes and count from zero again
 
     async def _send(self, session: DfuSession, firmware: bytes, start: int) -> None:
         total = len(firmware)
@@ -439,6 +443,7 @@ class Updater:
             if reply[0] != RECEIPT or len(reply) < 5 or struct.unpack_from("<I", reply, 1)[0] != sent:
                 raise Corrupt(f"pacchetti persi a {sent} byte: {reply.hex()}")
             self._progress(sent, total)
+            await asyncio.sleep(PAUSE_S)
         reply = await session.response(OP_RECEIVE, 30)
         if reply[2] != OK:
             raise Corrupt(f"errore della scheda alla fine: {reply.hex()}")
