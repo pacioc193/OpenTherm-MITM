@@ -1,0 +1,28 @@
+name: Build firmware
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  xiao_nrf52840:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the 65 C flow cap
+        run: python3 scripts/ci_firmware.py check
+      - name: Build
+        run: |
+          pipx install platformio==6.2.0
+          pio run -e xiao_nrf52840
+      - name: Pack
+        run: python3 scripts/ci_firmware.py pack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware
+          path: dist/
+          if-no-files-found: error
