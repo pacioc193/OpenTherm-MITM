@@ -105,6 +105,7 @@ class HaLink:
             f"OT-MITM {address}",
             disconnected_callback=lambda _client: replies.put_nowait(None),
             max_attempts=2,
+            use_services_cache=False,  # application and bootloader may share the address
         )
         try:
             if client.services.get_characteristic(ota.CTRL_UUID) is None:

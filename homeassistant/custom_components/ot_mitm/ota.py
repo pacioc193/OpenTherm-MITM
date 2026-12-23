@@ -7,7 +7,9 @@ Rules that follow from the bootloader sources (0.6.1 .. master):
 - START in any state but idle is refused with "invalid state" and erases nothing;
 - the count of received bytes survives a disconnection, so a transfer is RESUMED from that byte;
 - a system reset (0x06) without a valid application leads to USB recovery on bootloaders older than
-  0.10.0: after START it is never sent unless the version is known to be new enough.
+  0.10.0: after START it is never sent unless the version is known to be new enough;
+- the bootloader keeps the address of the application when that one handed over valid peer data, and
+  uses the next address otherwise. The address does not tell who is answering: the DFU revision does.
 
 No Home Assistant imports here: the Bluetooth link, the clock and the storage are passed in.
 """
@@ -29,12 +31,14 @@ APP_ADDRESS = "CE:D1:25:B0:08:8C"
 DFU_ADDRESS = "CE:D1:25:B0:08:8D"
 CTRL_UUID = "00001531-1212-efde-1523-785feabcd123"
 PKT_UUID = "00001532-1212-efde-1523-785feabcd123"
+DFU_REV_UUID = "00001534-1212-efde-1523-785feabcd123"
 FW_REV_UUID = "00002a26-0000-1000-8000-00805f9b34fb"
 
 OP_START, OP_INIT, OP_RECEIVE, OP_VALIDATE = 0x01, 0x02, 0x03, 0x04
 OP_ACTIVATE, OP_RESET, OP_SIZE, OP_PRN = 0x05, 0x06, 0x07, 0x08
 RESPONSE, RECEIPT = 0x10, 0x11
 OK, INVALID_STATE = 0x01, 0x02
+APP_REVISION, DFU_REVISION = 0x0001, 0x0008  # BLEDfu service in the application, Adafruit bootloader
 
 CHUNK = 20
 # Slow on purpose: a dropped packet cannot be recovered on old bootloaders, so the next one leaves only
@@ -62,6 +66,10 @@ class NeedsCable(OtaError):
 
 class LinkLost(Exception):
     """Connection dropped or silent: reconnect and resume."""
+
+
+class AppRunning(Exception):
+    """The application answers instead of the bootloader."""
 
 
 class Corrupt(Exception):
@@ -140,11 +148,24 @@ def parse_version(text: str | None) -> tuple[int, int, int] | None:
 
 
 class DfuSession:
-    """One connection to the bootloader."""
+    """One connection to the board."""
 
-    def __init__(self, client, replies: asyncio.Queue) -> None:
+    def __init__(self, client, replies: asyncio.Queue, info=None) -> None:
         self.client = client
         self.replies = replies
+        self.info = info
+        self.is_app = False
+
+    async def identify(self) -> bool:
+        """Ask who is answering. False if it cannot be told: then nothing must be written."""
+        try:
+            async with asyncio.timeout(10):
+                raw = bytes(await self.client.read_gatt_char(DFU_REV_UUID))
+        except Exception:  # noqa: BLE001 - every backend error means the same here
+            return False
+        revision = int.from_bytes(raw, "little") if len(raw) == 2 else None
+        self.is_app = revision == APP_REVISION
+        return revision in (APP_REVISION, DFU_REVISION)
 
     async def ctrl(self, *data: int) -> None:
         await self._write(CTRL_UUID, bytes(data), True)
@@ -209,6 +230,9 @@ class Updater:
         self.version: tuple[int, int, int] | None = None
         self.erased = False
         self.activated = False
+        self.activated_at = 0.0
+        self.board: DfuSession | None = None
+        self.link_error: str | None = None
         self.owned = False
         self.attempts = 0
         self.best = 0
@@ -221,22 +245,29 @@ class Updater:
             prova=dry_run, sha256=image.sha256, totale=len(image.firmware),
             byte=0, percentuale=0, tentativi=0, bootloader=None, errore=None,
         )
+        try:
+            await self._run(image, dry_run)
+        finally:
+            await self._close()
+
+    async def _run(self, image: Image, dry_run: bool) -> None:
         pending = await self.session.load()
-        in_dfu = await self.link.seen(DFU_ADDRESS, self.link.now() - 5, 4)
-        if in_dfu is None and pending:
-            if await self.link.seen(APP_ADDRESS, self.link.now() - 15, 20) is None:
+        if not await self._find(self.link.now() - 15, 25):
+            if pending:
                 raise OtaError("aggiornamento rimasto a metà e scheda non raggiungibile")
-            await self._pending(None)  # the application is running: nothing is pending any more
-            pending = None
+            raise OtaError(self._why("scheda non raggiungibile via Bluetooth"))
+        if self.board.is_app:
+            if pending:  # the application is running: nothing is pending any more
+                await self._pending(None)
+                pending = None
+            await self._enter_dfu()
+            self.owned = True
         if pending and dry_run:
             raise OtaError("aggiornamento rimasto a metà: va ripreso, non provato")
         if pending and pending != image.sha256:
             raise OtaError(f"aggiornamento rimasto a metà con un altro file: riprendere {pending}")
-        if in_dfu is None:
-            in_dfu = await self._enter_dfu()
-            self.owned = True
         self.erased = bool(pending)
-        self.report(None, segnale=in_dfu.rssi, adattatore=in_dfu.source)
+        self.report(None, segnale=self.board.info.rssi, adattatore=self.board.info.source)
         if dry_run:
             await self._dry_run()
         else:
@@ -250,49 +281,75 @@ class Updater:
             await self.session.save(sha256)
         self.report(None, da_riprendere=sha256)
 
-    async def _enter_dfu(self):
-        app = await self.link.seen(APP_ADDRESS, self.link.now() - 15, 20)
-        if app is None:
-            raise OtaError("scheda non raggiungibile via Bluetooth")
+    def _why(self, text: str) -> str:
+        return f"{text} ({self.link_error})" if self.link_error else text
+
+    async def _find(self, since: float, timeout: float) -> bool:
+        """Connect to the board, whichever address it uses, and learn who is answering.
+
+        Only advertisements newer than `since` count. The connection is left in self.board.
+        """
+        await self._close()
+        self.link_error = None
+        end = self.link.now() + timeout
+        while True:
+            for address in (DFU_ADDRESS, APP_ADDRESS):
+                info = await self.link.seen(address, since, 0)
+                if info is None:
+                    continue
+                try:
+                    client, replies = await self.link.connect(address)
+                except Exception as err:  # noqa: BLE001
+                    self.link_error = str(err) or type(err).__name__
+                    continue
+                self.board = DfuSession(client, replies, info)
+                if await self.board.identify():
+                    return True
+                self.link_error = "la scheda non dice se è in modalità aggiornamento"
+                await self._close()
+            if self.link.now() >= end:
+                return False
+            await asyncio.sleep(0.25)
+
+    async def _enter_dfu(self) -> None:
+        """Ask the application to restart in the bootloader and connect to it."""
+        refused = None
         asked = self.link.now()
         try:
-            client, _ = await self.link.connect(APP_ADDRESS)
-        except Exception as err:  # noqa: BLE001
-            raise OtaError(f"collegamento alla scheda non riuscito: {err}") from err
-        try:
             async with asyncio.timeout(15):
-                await client.write_gatt_char(CTRL_UUID, bytes([OP_START, 0x04]), response=True)
-        except Exception:  # noqa: BLE001 - the board reboots while answering
-            pass
-        await self._close(client)
-        dfu = await self.link.seen(DFU_ADDRESS, asked, 60)
-        if dfu is not None:
-            return dfu
-        if await self.link.seen(APP_ADDRESS, asked + 5, 30):
-            raise OtaError("la scheda non è entrata in modalità aggiornamento")
-        raise OtaError(
-            "scheda in modalità aggiornamento ma non raggiungibile: firmware vecchio intatto, "
-            "togliere e rimettere le pile"
-        )
+                await self.board.client.write_gatt_char(CTRL_UUID, bytes([OP_START, 0x04]), response=True)
+        except Exception as err:  # noqa: BLE001 - normal when the board restarts while answering
+            refused = str(err) or type(err).__name__
+        if not await self._find(asked, 60):
+            raise OtaError(self._why(
+                "la scheda non risponde dopo la richiesta di aggiornamento: firmware vecchio intatto, "
+                "togliere e rimettere le pile"
+            ))
+        if self.board.is_app:
+            raise OtaError(
+                "la scheda non è entrata in modalità aggiornamento" + (f" ({refused})" if refused else "")
+            )
 
     async def _open(self) -> DfuSession:
-        try:
-            client, replies = await self.link.connect(DFU_ADDRESS)
-        except Exception as err:  # noqa: BLE001
-            raise LinkLost(f"collegamento non riuscito: {err}") from err
+        """Return the open connection to the bootloader, or make a new one."""
+        if self.board is None and not await self._find(self.link.now() - 5, 20):
+            raise LinkLost(self._why("collegamento non riuscito"))
+        if self.board.is_app:
+            raise AppRunning
         self.alive_at = self.link.now()
-        session = DfuSession(client, replies)
-        text = await session.version()
+        text = await self.board.version()
         if text:
             self.version = parse_version(text) or self.version
             self.report(None, bootloader=text)
-        return session
+        return self.board
 
-    @staticmethod
-    async def _close(client) -> None:
+    async def _close(self) -> None:
+        board, self.board = self.board, None
+        if board is None:
+            return
         try:
             async with asyncio.timeout(10):
-                await client.disconnect()
+                await board.client.disconnect()
         except Exception:  # noqa: BLE001
             pass
 
@@ -302,34 +359,28 @@ class Updater:
             raise OtaError("la scheda era già in modalità aggiornamento: prova non eseguita")
         for attempt in range(1, 11):
             self.report(None, tentativi=attempt)
-            asked = self.link.now()
             try:
-                session = await self._open()
-            except LinkLost as err:
-                self.report(None, errore=str(err))
-                if await self.link.seen(APP_ADDRESS, asked, 2):
-                    break
-                continue
-            try:
-                if await session.received():
+                board = await self._open()
+                if await board.received():
                     raise OtaError("la scheda ha un trasferimento a metà: prova non eseguita")
                 asked = self.link.now()
                 try:
-                    await session.ctrl(OP_RESET)  # no START was sent: the application is intact
+                    await board.ctrl(OP_RESET)  # no START was sent: the application is intact
                 except LinkLost:
                     pass  # it may restart before answering
+                await self._find(asked, 45)  # the next round reads who is answering now
+            except AppRunning:
+                self.report(DONE, errore=None)
+                return
             except LinkLost as err:
                 self.report(None, errore=str(err))
-                continue
-            finally:
-                await self._close(session.client)
-            if await self.link.seen(APP_ADDRESS, asked, 45):
-                break
-        else:
-            raise OtaError(
-                "la scheda non è ripartita dopo la prova: firmware vecchio intatto, togliere e rimettere le pile"
-            )
-        self.report(DONE, errore=None)
+                await self._close()
+        raise OtaError(
+            "la scheda non è ripartita dopo la prova: firmware vecchio intatto, togliere e rimettere le pile"
+        )
+
+    def _done(self, image: Image) -> None:
+        self.report(DONE, percentuale=100, byte=len(image.firmware), errore=None)
 
     async def _update(self, image: Image) -> None:
         self.progress_at = self.alive_at = self.link.now()
@@ -337,11 +388,14 @@ class Updater:
         while True:
             self.attempts += 1
             self.report(None, tentativi=self.attempts)
-            session = None
-            started = self.link.now()
             try:
-                session = await self._open()
-                await self._transfer(session, image)
+                await self._transfer(await self._open(), image)
+            except AppRunning:
+                await self._pending(None)
+                if self.activated:
+                    self._done(image)
+                    return
+                raise OtaError("la scheda è ripartita da sola prima della fine: controllare e riprovare") from None
             except LinkLost as err:
                 self.report(RESUME if self.erased else TRANSFER, errore=str(err))
             except Corrupt as err:
@@ -352,23 +406,22 @@ class Updater:
                 self.progress_at = self.link.now()
                 self.report(RESUME, errore=str(err), byte=0, percentuale=0)
                 try:
-                    await session.ctrl(OP_RESET)
+                    await self.board.ctrl(OP_RESET)
                 except LinkLost:
                     pass
-            finally:
-                if session is not None:
-                    await self._close(session.client)
+            await self._close()
 
             if self.activated:
                 self.report(VERIFY)
-                if await self.link.seen(APP_ADDRESS, started, 120):
-                    await self._pending(None)
-                    self.report(DONE, percentuale=100, byte=len(image.firmware), errore=None)
-                    return
-                self.activated = False  # not restarted: look at the bootloader again
+                if await self._find(self.activated_at, 120):
+                    if self.board.is_app:
+                        await self._pending(None)
+                        self._done(image)
+                        return
+                    self.activated = False  # not restarted: look at the bootloader again
             now = self.link.now()
             if self.erased and now - self.alive_at > GONE_S:
-                if await self.link.seen(DFU_ADDRESS, now - 30, 5) is None:
+                if self.board is None and not await self._find(now - 30, 5):
                     raise NeedsCable("la scheda non risponde più dopo la cancellazione")
                 self.alive_at = now
             if not self.erased and now - self.progress_at > GONE_S:
@@ -400,7 +453,7 @@ class Updater:
         status = (await session.response(OP_VALIDATE, 30))[2]
         if status not in (OK, INVALID_STATE):  # invalid state: validated before the link dropped
             raise Corrupt(f"controllo finale non superato ({status})")
-        self.activated = True
+        self.activated, self.activated_at = True, self.link.now()
         try:
             await session.ctrl(OP_ACTIVATE)
         except LinkLost:
