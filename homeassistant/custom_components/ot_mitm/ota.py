@@ -226,7 +226,7 @@ class Updater:
         if in_dfu is None and pending:
             if await self.link.seen(APP_ADDRESS, self.link.now() - 15, 20) is None:
                 raise OtaError("aggiornamento rimasto a metà e scheda non raggiungibile")
-            await self.session.clear()  # the application is running: nothing is pending any more
+            await self._pending(None)  # the application is running: nothing is pending any more
             pending = None
         if pending and dry_run:
             raise OtaError("aggiornamento rimasto a metà: va ripreso, non provato")
@@ -241,6 +241,14 @@ class Updater:
             await self._dry_run()
         else:
             await self._update(image)
+
+    async def _pending(self, sha256: str | None) -> None:
+        """Remember the transfer left open and publish it before any state that depends on it."""
+        if sha256 is None:
+            await self.session.clear()
+        else:
+            await self.session.save(sha256)
+        self.report(None, da_riprendere=sha256)
 
     async def _enter_dfu(self):
         app = await self.link.seen(APP_ADDRESS, self.link.now() - 15, 20)
@@ -354,7 +362,7 @@ class Updater:
             if self.activated:
                 self.report(VERIFY)
                 if await self.link.seen(APP_ADDRESS, started, 120):
-                    await self.session.clear()
+                    await self._pending(None)
                     self.report(DONE, percentuale=100, byte=len(image.firmware), errore=None)
                     return
                 self.activated = False  # not restarted: look at the bootloader again
@@ -400,15 +408,16 @@ class Updater:
 
     async def _begin(self, session: DfuSession, image: Image) -> None:
         resumed = self.erased
-        await self.session.save(image.sha256)  # before START, so a restart of HA can resume
+        await self._pending(image.sha256)  # before START, so a restart of HA can resume
         self.erased = True
         await session.ctrl(OP_START, 0x04)
         await session.packet(struct.pack("<III", 0, 0, len(image.firmware)))
         status = (await session.response(OP_START, 30))[2]
         foreign = status == INVALID_STATE and not (resumed or self.owned)
-        if foreign or status not in (OK, INVALID_STATE):  # refused: nothing was erased by us
-            await self.session.clear()
-            self.erased = False
+        if foreign or status not in (OK, INVALID_STATE):  # refused: this START erased nothing
+            if not resumed:  # an earlier one may have: then the transfer stays open
+                await self._pending(None)
+                self.erased = False
             if foreign:
                 raise OtaError("la scheda ha un trasferimento iniziato da altri")
             raise OtaError(f"la scheda ha rifiutato l'inizio ({status})")

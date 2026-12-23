@@ -206,6 +206,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             _LOGGER.exception("Firmware update failed")
             report(ota.FAILED, errore=f"{type(err).__name__}: {err}")
         finally:
+            try:
+                report(None, da_riprendere=await session.load())
+            except Exception:  # noqa: BLE001 - the updater already published it
+                _LOGGER.exception("Pending firmware update not readable")
             running = False
             report(None, fine=dt_util.now().isoformat(timespec="seconds"))
 
@@ -236,7 +240,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     pending = await session.load()
     if pending:
-        report(ota.FAILED, sha256=pending, errore="aggiornamento rimasto a metà: riprendere con lo stesso file")
+        report(ota.FAILED, sha256=pending, da_riprendere=pending, errore="aggiornamento rimasto a metà: riprendere con lo stesso file")
     else:
-        report(ota.IDLE)
+        report(ota.IDLE, da_riprendere=None)
     return True
