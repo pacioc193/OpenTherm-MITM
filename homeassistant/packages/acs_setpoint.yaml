@@ -15,7 +15,8 @@ input_number:
 
 rest_command:
   shelly_acs_setpoint:
-    url: "http://192.168.1.230/rpc/KVS.Set"
+    # In secrets.yaml:  shelly_kvs_set_url: "http://<shelly-ip>/rpc/KVS.Set"
+    url: !secret shelly_kvs_set_url
     method: POST
     content_type: "application/json"
     payload: '{"key":"ot_cfg","value":"{\"dhw_set\":{{ value | int }}}"}'
