@@ -25,6 +25,33 @@ static inline uint8_t otBeaconCrc(const uint8_t* p9) {
   return c;
 }
 
+// Reception statistics (diagnostics only, never used by the control path). The Shelly raises seq by
+// exactly 1 per burst, 1..254, then wraps to 1; a script restart also begins again from 1.
+struct OtBeaconStats {
+  uint32_t rx       = 0; // distinct bursts received
+  uint32_t lost     = 0; // bursts missing between two received ones
+  uint32_t resync   = 0; // jumps too large to be losses (sender restarted)
+  uint32_t lastMs   = 0;
+  uint32_t maxGapMs = 0; // longest time without a new burst
+  uint8_t  lastSeq  = 0;
+};
+
+static const uint32_t OT_BEACON_MAX_MISSING = 30;
+
+// Call once per NEW burst (when otApplyBleBeacon() returned true).
+static inline void otCountBeacon(OtBeaconStats& s, uint8_t seq, uint32_t nowMs) {
+  if (s.rx > 0) {
+    uint32_t missing = ((uint32_t)seq + 254U - s.lastSeq + 253U) % 254U;
+    if (missing <= OT_BEACON_MAX_MISSING) s.lost += missing;
+    else s.resync++;
+    uint32_t gap = nowMs - s.lastMs;
+    if (gap > s.maxGapMs) s.maxGapMs = gap;
+  }
+  s.rx++;
+  s.lastSeq = seq;
+  s.lastMs  = nowMs;
+}
+
 // Expects manufacturer data INCLUDING the 2-byte Company ID (total >= 12 bytes).
 // Updates lastSeq on new valid command and applies it to OpenThermMitm.
 static inline bool otApplyBleBeacon(OpenThermMitm& mitm,

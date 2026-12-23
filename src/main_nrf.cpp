@@ -350,6 +350,7 @@ static volatile uint8_t pendingGattLen   = 0;
 static uint8_t  bthomePacketId  = 0;
 static uint8_t  bthomeSlot      = 0;
 static uint8_t  lastBeaconSeq   = 0;
+static OtBeaconStats beaconStats;
 static uint32_t lastAdvMs       = 0;
 static uint32_t advCalls        = 0;
 static uint32_t advSkipConn     = 0;
@@ -737,6 +738,7 @@ void loop() {
     }
     taskEXIT_CRITICAL();
     if (n >= 12 && otApplyBleBeacon(mitm, localBuf, n, lastBeaconSeq, now)) {
+      otCountBeacon(beaconStats, lastBeaconSeq, now);
       char stat[48];
       otBuildGattStatus(stat, sizeof(stat), mitm);
       otStatChar.write(stat);
@@ -762,7 +764,13 @@ void loop() {
         buildPowerReport(pwrLine, sizeof(pwrLine), now);
         otStatChar.write(pwrLine);
         bleNotifyLine(pwrLine);
+        char pktLine[96];
+        snprintf(pktLine, sizeof(pktLine), "PKT: rx=%lu lost=%lu resync=%lu maxgap=%lus",
+                 (unsigned long)beaconStats.rx, (unsigned long)beaconStats.lost,
+                 (unsigned long)beaconStats.resync, (unsigned long)(beaconStats.maxGapMs / 1000UL));
+        bleNotifyLine(pktLine);
       } else if (strncmp(cmd, "pwr=0", 5) == 0) {
+        beaconStats   = OtBeaconStats();
         pwrStartMs    = now;
         pwrSleepTicks = 0;
         pwrPwmTxCnt   = 0;
